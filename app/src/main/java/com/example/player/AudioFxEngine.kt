@@ -148,6 +148,11 @@ class AudioFxEngine(
         if (!visible) boostProcessor.spectrumAnalyzer.reset()
     }
 
+    fun setScreenOn(screenOn: Boolean) {
+        boostProcessor.spectrumAnalyzer.screenOn = screenOn
+        if (!screenOn) boostProcessor.spectrumAnalyzer.reset()
+    }
+
     fun setReplayGainEnabled(enabled: Boolean) {
         replayGainEnabled = enabled
         boostProcessor.replayGainDb = if (enabled) currentState.replayGainDb else 0f

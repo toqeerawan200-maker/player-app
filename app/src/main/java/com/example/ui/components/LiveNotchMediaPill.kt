@@ -1,14 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -46,37 +40,46 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.MediaItemData
 import com.example.data.model.MediaKind
-import com.example.player.PlaybackUiState
+import com.example.player.PlaybackPositionState
 import com.example.player.VisualizerFrame
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Dynamic-Island-style In-App Live Notch Media Pill anchored near the status bar / camera punch-hole.
- * - Always works inside the app across all tabs without requiring SYSTEM_ALERT_WINDOW.
- * - Single tap opens Now Playing directly; long-press (or expand chevron) expands quick controls.
- * - Displays thumbnail art + real-time animated PCM waveform waves.
+ * Reads fast visualizer and position flows strictly inside leaf composables and uses
+ * [graphicsLayer] for disc rotation and progress scaling.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LiveNotchMediaPill(
-    playbackState: PlaybackUiState,
-    visualizerFrame: VisualizerFrame,
+    item: MediaItemData?,
+    isPlaying: Boolean,
+    isAudioOnlyMode: Boolean,
+    isCrossfading: Boolean,
+    visualizerFramesFlow: StateFlow<VisualizerFrame>,
+    positionStateFlow: StateFlow<PlaybackPositionState>,
+    isScreenOn: Boolean,
     onOpenNowPlaying: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -84,25 +87,16 @@ fun LiveNotchMediaPill(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val item = playbackState.currentItem ?: return
+    val activeItem = item ?: return
     val haptics = LocalHapticFeedback.current
-    var expanded by remember(item.uri) { mutableStateOf(false) }
+    var expanded by remember(activeItem.uri) { mutableStateOf(false) }
 
-    // Auto-collapse expanded pill gently after inactivity if not touched
-    LaunchedEffect(expanded, playbackState.isPlaying) {
+    LaunchedEffect(expanded, isPlaying) {
         if (expanded) {
             delay(8000L)
             expanded = false
         }
     }
-
-    val spinTransition = rememberInfiniteTransition(label = "pill_spin")
-    val spinAngle by spinTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(14000, easing = LinearEasing), RepeatMode.Restart),
-        label = "pill_angle",
-    )
 
     val colorScheme = MaterialTheme.colorScheme
     val pillShape = RoundedCornerShape(if (expanded) 24.dp else 999.dp)
@@ -118,8 +112,8 @@ fun LiveNotchMediaPill(
             width = 1.dp,
             brush = Brush.horizontalGradient(
                 listOf(
-                    accentPrimary.copy(alpha = if (playbackState.isPlaying) 0.72f else 0.35f),
-                    accentSecondary.copy(alpha = if (playbackState.isPlaying) 0.65f else 0.3f),
+                    accentPrimary.copy(alpha = if (isPlaying) 0.72f else 0.35f),
+                    accentSecondary.copy(alpha = if (isPlaying) 0.65f else 0.3f),
                 ),
             ),
         ),
@@ -149,7 +143,6 @@ fun LiveNotchMediaPill(
             .testTag("live_notch_media_pill"),
     ) {
         if (!expanded) {
-            // Compact Live Pill near notch / status bar
             Row(
                 modifier = Modifier
                     .padding(start = 7.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
@@ -162,26 +155,22 @@ fun LiveNotchMediaPill(
                         .border(1.5.dp, accentPrimary, CircleShape)
                         .padding(1.5.dp),
                 ) {
-                    MediaThumbnail(
-                        item = item,
-                        cornerRadius = 99.dp,
-                        showDurationBadge = false,
-                        modifier = Modifier
-                            .size(25.dp)
-                            .rotate(if (playbackState.isPlaying) spinAngle else 0f),
+                    SpinningPillThumbnail(
+                        item = activeItem,
+                        isSpinning = isPlaying && isScreenOn,
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
-                        text = item.title,
+                        text = activeItem.title,
                         style = MaterialTheme.typography.labelMedium,
                         color = colorScheme.onSurface,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (playbackState.isCrossfading) {
+                    if (isCrossfading) {
                         Text(
                             text = "Crossfading…",
                             style = MaterialTheme.typography.labelSmall,
@@ -192,11 +181,12 @@ fun LiveNotchMediaPill(
                 }
                 Spacer(Modifier.width(8.dp))
                 LiveMiniWaveform(
-                    frame = visualizerFrame,
-                    isPlaying = playbackState.isPlaying,
+                    framesFlow = visualizerFramesFlow,
+                    isPlaying = isPlaying,
                     primaryColor = accentPrimary,
                     secondaryColor = accentSecondary,
                     barCount = 6,
+                    isScreenOn = isScreenOn,
                     modifier = Modifier
                         .width(28.dp)
                         .height(16.dp),
@@ -218,7 +208,6 @@ fun LiveNotchMediaPill(
                 }
             }
         } else {
-            // Expanded Live Pill with full quick transport controls
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -229,7 +218,7 @@ fun LiveNotchMediaPill(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     MediaThumbnail(
-                        item = item,
+                        item = activeItem,
                         cornerRadius = 12.dp,
                         showDurationBadge = false,
                         modifier = Modifier.size(44.dp),
@@ -237,7 +226,7 @@ fun LiveNotchMediaPill(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = item.title,
+                            text = activeItem.title,
                             style = MaterialTheme.typography.titleSmall,
                             color = colorScheme.onSurface,
                             maxLines = 1,
@@ -245,13 +234,13 @@ fun LiveNotchMediaPill(
                         )
                         Text(
                             text = buildString {
-                                if (playbackState.isAudioOnlyMode && item.kind == MediaKind.VIDEO) {
+                                if (isAudioOnlyMode && activeItem.kind == MediaKind.VIDEO) {
                                     append("Background • ")
                                 }
-                                if (playbackState.isCrossfading) {
+                                if (isCrossfading) {
                                     append("Crossfading • ")
                                 }
-                                append(item.artistOrFolder)
+                                append(activeItem.artistOrFolder)
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = accentSecondary,
@@ -259,9 +248,7 @@ fun LiveNotchMediaPill(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    IconButton(
-                        onClick = { expanded = false },
-                    ) {
+                    IconButton(onClick = { expanded = false }) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowUp,
                             contentDescription = "Collapse pill",
@@ -272,33 +259,23 @@ fun LiveNotchMediaPill(
 
                 Spacer(Modifier.height(8.dp))
                 LiveMiniWaveform(
-                    frame = visualizerFrame,
-                    isPlaying = playbackState.isPlaying,
+                    framesFlow = visualizerFramesFlow,
+                    isPlaying = isPlaying,
                     primaryColor = accentPrimary,
                     secondaryColor = accentSecondary,
                     barCount = 24,
+                    isScreenOn = isScreenOn,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(22.dp),
                 )
                 Spacer(Modifier.height(6.dp))
 
-                // Progress hairline
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(CircleShape)
-                        .background(colorScheme.onSurface.copy(alpha = 0.16f)),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(playbackState.progressFraction)
-                            .height(3.dp)
-                            .clip(CircleShape)
-                            .background(Brush.horizontalGradient(listOf(accentPrimary, accentSecondary))),
-                    )
-                }
+                PillProgressLeaf(
+                    positionStateFlow = positionStateFlow,
+                    accentPrimary = accentPrimary,
+                    accentSecondary = accentSecondary,
+                )
 
                 Spacer(Modifier.height(6.dp))
                 Row(
@@ -326,7 +303,7 @@ fun LiveNotchMediaPill(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     contentDescription = "Play or pause",
                                     tint = colorScheme.onPrimary,
                                     modifier = Modifier.size(26.dp),
@@ -349,5 +326,63 @@ fun LiveNotchMediaPill(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SpinningPillThumbnail(
+    item: MediaItemData,
+    isSpinning: Boolean,
+) {
+    val angle = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(isSpinning) {
+        if (!isSpinning) return@LaunchedEffect
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (lastNanos != 0L) {
+                    val dtSec = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    angle.floatValue = (angle.floatValue + dtSec * (360f / 14f)) % 360f
+                }
+                lastNanos = now
+            }
+        }
+    }
+    MediaThumbnail(
+        item = item,
+        cornerRadius = 99.dp,
+        showDurationBadge = false,
+        modifier = Modifier
+            .size(25.dp)
+            .graphicsLayer { rotationZ = angle.floatValue },
+    )
+}
+
+@Composable
+private fun PillProgressLeaf(
+    positionStateFlow: StateFlow<PlaybackPositionState>,
+    accentPrimary: androidx.compose.ui.graphics.Color,
+    accentSecondary: androidx.compose.ui.graphics.Color,
+) {
+    val pos by positionStateFlow.collectAsStateWithLifecycle()
+    val progress = pos.progressFraction
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(3.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .graphicsLayer {
+                    scaleX = progress
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                }
+                .clip(CircleShape)
+                .background(Brush.horizontalGradient(listOf(accentPrimary, accentSecondary))),
+        )
     }
 }

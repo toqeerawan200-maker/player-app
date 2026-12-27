@@ -24,31 +24,43 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.model.MediaItemData
 import com.example.data.model.MediaKind
-import com.example.player.PlaybackUiState
+import com.example.player.PlaybackPositionState
+import com.example.player.RecompDiagnostics
 import com.example.player.VisualizerFrame
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun MiniPlayerBar(
-    playbackState: PlaybackUiState,
+    item: MediaItemData?,
+    isPlaying: Boolean,
+    isAudioOnlyMode: Boolean,
     visualizerEnabled: Boolean,
-    visualizerFrame: VisualizerFrame,
+    visualizerFramesFlow: StateFlow<VisualizerFrame>,
+    positionStateFlow: StateFlow<PlaybackPositionState>,
+    isScreenOn: Boolean,
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val item = playbackState.currentItem ?: return
+    RecompDiagnostics.record("MiniPlayerBar")
+    val activeItem = item ?: return
 
     Surface(
         modifier = modifier
@@ -70,7 +82,7 @@ fun MiniPlayerBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MediaThumbnail(
-                    item = item,
+                    item = activeItem,
                     cornerRadius = 10.dp,
                     showDurationBadge = false,
                     modifier = Modifier.size(44.dp),
@@ -78,7 +90,7 @@ fun MiniPlayerBar(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = item.title,
+                        text = activeItem.title,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -87,10 +99,10 @@ fun MiniPlayerBar(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = buildString {
-                            if (playbackState.isAudioOnlyMode && item.kind == MediaKind.VIDEO) {
+                            if (isAudioOnlyMode && activeItem.kind == MediaKind.VIDEO) {
                                 append("Background Audio • ")
                             }
-                            append(item.artistOrFolder)
+                            append(activeItem.artistOrFolder)
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary,
@@ -98,14 +110,15 @@ fun MiniPlayerBar(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (visualizerEnabled && playbackState.isPlaying) {
+                if (visualizerEnabled && isPlaying && isScreenOn) {
                     Spacer(Modifier.width(6.dp))
                     LiveMiniWaveform(
-                        frame = visualizerFrame,
-                        isPlaying = playbackState.isPlaying,
+                        framesFlow = visualizerFramesFlow,
+                        isPlaying = isPlaying,
                         primaryColor = MaterialTheme.colorScheme.primary,
                         secondaryColor = MaterialTheme.colorScheme.secondary,
                         barCount = 8,
+                        isScreenOn = isScreenOn,
                         modifier = Modifier
                             .width(34.dp)
                             .height(18.dp),
@@ -116,7 +129,7 @@ fun MiniPlayerBar(
                     modifier = Modifier.testTag("mini_play_pause_btn"),
                 ) {
                     Icon(
-                        imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = stringResource(R.string.cd_play_pause),
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(26.dp),
@@ -144,27 +157,40 @@ fun MiniPlayerBar(
                     )
                 }
             }
-            // Thin coral-to-cyan progress indicator
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp)
-                    .background(MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(playbackState.progressFraction)
-                        .height(2.5.dp)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.primary,
-                                    MaterialTheme.colorScheme.secondary,
-                                ),
-                            ),
-                        ),
-                )
-            }
+            // Isolated leaf progress bar: only this layer invalidates on position ticks
+            MiniPlayerProgressLeaf(positionStateFlow = positionStateFlow)
         }
+    }
+}
+
+@Composable
+private fun MiniPlayerProgressLeaf(
+    positionStateFlow: StateFlow<PlaybackPositionState>,
+) {
+    val pos by positionStateFlow.collectAsStateWithLifecycle()
+    val progress = pos.progressFraction
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.5.dp)
+            .background(MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.5.dp)
+                .graphicsLayer {
+                    scaleX = progress
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                }
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primary,
+                            MaterialTheme.colorScheme.secondary,
+                        ),
+                    ),
+                ),
+        )
     }
 }

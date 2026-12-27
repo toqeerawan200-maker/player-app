@@ -41,15 +41,23 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -60,8 +68,10 @@ import com.example.data.model.ReverbPreset
 import kotlin.math.roundToInt
 
 /**
- * Shared 300% Turbo Volume Boost + 10-Band High Equalizer DSP rack composable,
- * used inside Studio Tools AND as an instant overlay sheet over Video/Audio players.
+ * Shared 300% Turbo Volume Boost + 10-Band High Equalizer DSP rack composable.
+ * Uses local slider dragging state so dragging never recomposes global screens,
+ * sending live values through [onBoostDrag]/[onEqDrag] and persisting only on
+ * [onValueChangeFinished].
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -71,21 +81,30 @@ fun VolumeBoostCard(
     onBoostChange: (Int) -> Unit,
     onToggleMute: () -> Unit,
     onPersistEqNow: () -> Unit = {},
+    onBoostDrag: ((Int) -> Unit)? = null,
+    onBoostCommit: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val isHighBoost = boostPercent > 150
-    val isMaxBoost = boostPercent >= 250
+    var isDragging by remember { mutableStateOf(false) }
+    var localBoost by remember { mutableIntStateOf(boostPercent) }
+    LaunchedEffect(boostPercent) {
+        if (!isDragging) localBoost = boostPercent
+    }
+
+    val displayBoost = if (isDragging) localBoost else boostPercent
+    val isHighBoost = displayBoost > 150
+    val isMaxBoost = displayBoost >= 250
     val colorScheme = MaterialTheme.colorScheme
     val accentColor = when {
         isMaxBoost -> colorScheme.error
         isHighBoost -> colorScheme.primary
-        boostPercent > 100 -> colorScheme.tertiary
+        displayBoost > 100 -> colorScheme.tertiary
         else -> colorScheme.secondary
     }
     val onAccentColor = when {
         isMaxBoost -> colorScheme.onError
         isHighBoost -> colorScheme.onPrimary
-        boostPercent > 100 -> colorScheme.onTertiary
+        displayBoost > 100 -> colorScheme.onTertiary
         else -> colorScheme.onSecondary
     }
 
@@ -94,8 +113,8 @@ fun VolumeBoostCard(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(22.dp),
         border = BorderStroke(
-            width = if (boostPercent > 100) 1.5.dp else 1.dp,
-            color = if (boostPercent > 100) accentColor.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant,
+            width = if (displayBoost > 100) 1.5.dp else 1.dp,
+            color = if (displayBoost > 100) accentColor.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant,
         ),
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
@@ -118,7 +137,7 @@ fun VolumeBoostCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("300% Volume Boost", style = MaterialTheme.typography.titleLarge)
-                        if (boostPercent > 100) {
+                        if (displayBoost > 100) {
                             Spacer(Modifier.width(8.dp))
                             Box(
                                 modifier = Modifier
@@ -138,8 +157,8 @@ fun VolumeBoostCard(
                     Text(
                         text = when {
                             isMuted -> "Muted"
-                            boostPercent > 200 -> "Extreme DSP + Soft Limiter • Watch speaker volume"
-                            boostPercent > 100 -> "PCM Gain + Hardware Loudness Enhancer active"
+                            displayBoost > 200 -> "Extreme DSP + Soft Limiter • Watch speaker volume"
+                            displayBoost > 100 -> "PCM Gain + Hardware Loudness Enhancer active"
                             else -> "Normal 0–100% output range"
                         },
                         style = MaterialTheme.typography.labelSmall,
@@ -160,13 +179,12 @@ fun VolumeBoostCard(
 
             Spacer(Modifier.height(14.dp))
 
-            // Big Mono Readout + Meter Bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (isMuted) "0%" else "$boostPercent%",
+                    text = if (isMuted) "0%" else "$displayBoost%",
                     style = MaterialTheme.typography.displaySmall,
                     color = accentColor,
                 )
@@ -178,11 +196,15 @@ fun VolumeBoostCard(
                         .clip(RoundedCornerShape(7.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerLowest),
                 ) {
-                    val frac = if (isMuted) 0f else (boostPercent / 300f).coerceIn(0f, 1f)
+                    val frac = if (isMuted) 0f else (displayBoost / 300f).coerceIn(0f, 1f)
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(frac)
+                            .fillMaxWidth()
                             .height(14.dp)
+                            .graphicsLayer {
+                                scaleX = frac
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                            }
                             .clip(RoundedCornerShape(7.dp))
                             .background(
                                 Brush.horizontalGradient(
@@ -201,9 +223,27 @@ fun VolumeBoostCard(
             Spacer(Modifier.height(8.dp))
 
             Slider(
-                value = boostPercent.toFloat(),
-                onValueChange = { onBoostChange(it.roundToInt()) },
-                onValueChangeFinished = onPersistEqNow,
+                value = displayBoost.toFloat(),
+                onValueChange = { raw ->
+                    val next = raw.roundToInt().coerceIn(0, 300)
+                    isDragging = true
+                    localBoost = next
+                    if (onBoostDrag != null) {
+                        onBoostDrag(next)
+                    } else {
+                        onBoostChange(next)
+                    }
+                },
+                onValueChangeFinished = {
+                    val finalVal = localBoost
+                    isDragging = false
+                    if (onBoostCommit != null) {
+                        onBoostCommit(finalVal)
+                    } else {
+                        onBoostChange(finalVal)
+                        onPersistEqNow()
+                    }
+                },
                 valueRange = 0f..300f,
                 colors = SliderDefaults.colors(
                     thumbColor = accentColor,
@@ -215,17 +255,25 @@ fun VolumeBoostCard(
                     .testTag("volume_boost_slider"),
             )
 
-            // Quick Boost Preset Chips
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 listOf(100, 150, 200, 250, 300).forEach { target ->
-                    val selected = boostPercent == target && !isMuted
+                    val selected = displayBoost == target && !isMuted
                     FilterChip(
                         selected = selected,
-                        onClick = { onBoostChange(target) },
+                        onClick = {
+                            localBoost = target
+                            isDragging = false
+                            if (onBoostCommit != null) {
+                                onBoostCommit(target)
+                            } else {
+                                onBoostChange(target)
+                                onPersistEqNow()
+                            }
+                        },
                         label = {
                             Text(
                                 text = if (target == 300) "300% MAX" else "$target%",
@@ -260,8 +308,43 @@ fun HighEqualizerCard(
     onPitchChange: (Float) -> Unit,
     onResetEq: () -> Unit,
     onPersistEqNow: () -> Unit = {},
+    onEqDrag: ((EqualizerUiState) -> Unit)? = null,
+    onEqCommit: ((EqualizerUiState) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    // Local draft state keeps 10-band EQ / bass / surround / preamp / pitch drags silky 60fps
+    var isDraggingEq by remember { mutableStateOf(false) }
+    var draftEq by remember { mutableStateOf(eqState) }
+    LaunchedEffect(eqState) {
+        if (!isDraggingEq) draftEq = eqState
+    }
+
+    var isDraggingPitch by remember { mutableStateOf(false) }
+    var draftPitch by remember { mutableFloatStateOf(pitch) }
+    LaunchedEffect(pitch) {
+        if (!isDraggingPitch) draftPitch = pitch
+    }
+
+    val activeEq = if (isDraggingEq) draftEq else eqState
+    val activePitch = if (isDraggingPitch) draftPitch else pitch
+
+    fun emitDrag(next: EqualizerUiState) {
+        isDraggingEq = true
+        draftEq = next
+        onEqDrag?.invoke(next)
+    }
+
+    fun finishDrag(fallback: () -> Unit) {
+        val finalState = draftEq
+        isDraggingEq = false
+        if (onEqCommit != null) {
+            onEqCommit(finalState)
+        } else {
+            fallback()
+            onPersistEqNow()
+        }
+    }
+
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(22.dp),
@@ -287,24 +370,29 @@ fun HighEqualizerCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("10-Band High EQ", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        if (eqState.enabled) "Preset: ${eqState.presetName} • ±15 dB Pro Range" else "Bypassed",
+                        if (activeEq.enabled) "Preset: ${activeEq.presetName} • ±15 dB Pro Range" else "Bypassed",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (eqState.enabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (activeEq.enabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                IconButton(onClick = onResetEq) {
+                IconButton(onClick = {
+                    isDraggingEq = false
+                    onResetEq()
+                }) {
                     Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset Equalizer")
                 }
                 Switch(
-                    checked = eqState.enabled,
-                    onCheckedChange = onToggleEq,
+                    checked = activeEq.enabled,
+                    onCheckedChange = { enabled ->
+                        isDraggingEq = false
+                        onToggleEq(enabled)
+                    },
                     modifier = Modifier.testTag("eq_enable_switch"),
                 )
             }
 
             Spacer(Modifier.height(14.dp))
 
-            // 12 Studio Presets row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -312,10 +400,13 @@ fun HighEqualizerCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 EqualizerPresets.All.forEach { preset ->
-                    val selected = eqState.presetName == preset.name && eqState.enabled
+                    val selected = activeEq.presetName == preset.name && activeEq.enabled
                     FilterChip(
                         selected = selected,
-                        onClick = { onSelectPreset(preset) },
+                        onClick = {
+                            isDraggingEq = false
+                            onSelectPreset(preset)
+                        },
                         label = { Text(preset.name) },
                         modifier = Modifier.heightIn(min = 44.dp),
                     )
@@ -324,11 +415,11 @@ fun HighEqualizerCard(
 
             Spacer(Modifier.height(14.dp))
 
-            // Live EQ Response Curve Visualizer Canvas
             val curvePrimary = MaterialTheme.colorScheme.primary
             val curveSecondary = MaterialTheme.colorScheme.secondary
             val nodeHaloColor = MaterialTheme.colorScheme.surface
             val gridLine = MaterialTheme.colorScheme.outlineVariant
+            val cachedCurvePath = remember { Path() }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -339,24 +430,22 @@ fun HighEqualizerCard(
             ) {
                 Canvas(modifier = Modifier.matchParentSize()) {
                     val midY = size.height / 2f
-                    // Zero dB center line
                     drawLine(
                         color = gridLine,
                         start = Offset(0f, midY),
                         end = Offset(size.width, midY),
                         strokeWidth = 1.5f,
                     )
-                    val levels = if (eqState.bandLevelsDb.size == EqualizerPresets.BandCount) {
-                        eqState.bandLevelsDb
+                    val levels = if (activeEq.bandLevelsDb.size == EqualizerPresets.BandCount) {
+                        activeEq.bandLevelsDb
                     } else List(EqualizerPresets.BandCount) { 0f }
 
                     val stepX = size.width / (levels.size - 1).coerceAtLeast(1)
                     val points = levels.mapIndexed { idx, db ->
-                        val norm = if (eqState.enabled) (db / 15f).coerceIn(-1f, 1f) else 0f
+                        val norm = if (activeEq.enabled) (db / 15f).coerceIn(-1f, 1f) else 0f
                         Offset(idx * stepX, midY - norm * (size.height * 0.44f))
                     }
 
-                    // Draw vertical glowing bars
                     points.forEach { pt ->
                         drawLine(
                             brush = Brush.verticalGradient(listOf(curveSecondary, curvePrimary)),
@@ -368,18 +457,16 @@ fun HighEqualizerCard(
                         )
                     }
 
-                    // Draw smooth curve path
-                    val path = Path().apply {
-                        moveTo(points.first().x, points.first().y)
-                        for (i in 0 until points.lastIndex) {
-                            val p0 = points[i]
-                            val p1 = points[i + 1]
-                            val cx = (p0.x + p1.x) / 2f
-                            cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
-                        }
+                    cachedCurvePath.reset()
+                    cachedCurvePath.moveTo(points.first().x, points.first().y)
+                    for (i in 0 until points.lastIndex) {
+                        val p0 = points[i]
+                        val p1 = points[i + 1]
+                        val cx = (p0.x + p1.x) / 2f
+                        cachedCurvePath.cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
                     }
                     drawPath(
-                        path = path,
+                        path = cachedCurvePath,
                         brush = Brush.horizontalGradient(listOf(curveSecondary, curvePrimary)),
                         style = Stroke(width = 5f, cap = StrokeCap.Round),
                     )
@@ -392,9 +479,8 @@ fun HighEqualizerCard(
 
             Spacer(Modifier.height(12.dp))
 
-            // 10-band precision sliders (-15dB .. +15dB)
             EqualizerPresets.BandLabels.forEachIndexed { idx, freq ->
-                val levelDb = eqState.bandLevelsDb.getOrElse(idx) { 0f }
+                val levelDb = activeEq.bandLevelsDb.getOrElse(idx) { 0f }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -407,19 +493,34 @@ fun HighEqualizerCard(
                     )
                     Slider(
                         value = levelDb,
-                        onValueChange = { onUpdateBand(idx, it) },
-                        onValueChangeFinished = onPersistEqNow,
+                        onValueChange = { value ->
+                            val updatedBands = activeEq.bandLevelsDb.toMutableList().apply {
+                                if (idx in indices) set(idx, value.coerceIn(-15f, 15f))
+                            }
+                            if (onEqDrag != null) {
+                                emitDrag(activeEq.copy(enabled = true, presetName = "Custom", bandLevelsDb = updatedBands))
+                            } else {
+                                isDraggingEq = true
+                                draftEq = activeEq.copy(enabled = true, presetName = "Custom", bandLevelsDb = updatedBands)
+                                onUpdateBand(idx, value)
+                            }
+                        },
+                        onValueChangeFinished = {
+                            finishDrag {
+                                onUpdateBand(idx, draftEq.bandLevelsDb.getOrElse(idx) { 0f })
+                            }
+                        },
                         valueRange = -15f..15f,
                         colors = SliderDefaults.colors(
-                            thumbColor = if (eqState.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                            activeTrackColor = if (eqState.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                            thumbColor = if (activeEq.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                            activeTrackColor = if (activeEq.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                         ),
                         modifier = Modifier.weight(1f),
                     )
                     Text(
                         text = "%+d dB".format(levelDb.roundToInt()),
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (eqState.enabled && levelDb != 0f) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (activeEq.enabled && levelDb != 0f) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.width(46.dp),
                     )
                 }
@@ -427,19 +528,29 @@ fun HighEqualizerCard(
 
             Spacer(Modifier.height(12.dp))
 
-            // Preamp Gain
             Row(modifier = Modifier.fillMaxWidth()) {
                 Text("Preamp Gain", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                 Text(
-                    "%+.1f dB".format(eqState.preampDb),
+                    "%+.1f dB".format(activeEq.preampDb),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.tertiary,
                 )
             }
             Slider(
-                value = eqState.preampDb,
-                onValueChange = onUpdatePreamp,
-                onValueChangeFinished = onPersistEqNow,
+                value = activeEq.preampDb,
+                onValueChange = { value ->
+                    val clamped = value.coerceIn(-12f, 12f)
+                    if (onEqDrag != null) {
+                        emitDrag(activeEq.copy(enabled = true, presetName = "Custom", preampDb = clamped))
+                    } else {
+                        isDraggingEq = true
+                        draftEq = activeEq.copy(enabled = true, presetName = "Custom", preampDb = clamped)
+                        onUpdatePreamp(clamped)
+                    }
+                },
+                onValueChangeFinished = {
+                    finishDrag { onUpdatePreamp(draftEq.preampDb) }
+                },
                 valueRange = -12f..12f,
                 colors = SliderDefaults.colors(
                     thumbColor = MaterialTheme.colorScheme.tertiary,
@@ -447,7 +558,6 @@ fun HighEqualizerCard(
                 ),
             )
 
-            // Bass Boost & 3D Virtualizer
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -456,15 +566,26 @@ fun HighEqualizerCard(
                     Row(modifier = Modifier.fillMaxWidth()) {
                         Text("Bass Boost", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                         Text(
-                            "${eqState.bassBoost / 10}%",
+                            "${activeEq.bassBoost / 10}%",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
                     Slider(
-                        value = eqState.bassBoost.toFloat(),
-                        onValueChange = { onUpdateBass(it.roundToInt()) },
-                        onValueChangeFinished = onPersistEqNow,
+                        value = activeEq.bassBoost.toFloat(),
+                        onValueChange = { value ->
+                            val clamped = value.roundToInt().coerceIn(0, 1000)
+                            if (onEqDrag != null) {
+                                emitDrag(activeEq.copy(enabled = true, presetName = "Custom", bassBoost = clamped))
+                            } else {
+                                isDraggingEq = true
+                                draftEq = activeEq.copy(enabled = true, presetName = "Custom", bassBoost = clamped)
+                                onUpdateBass(clamped)
+                            }
+                        },
+                        onValueChangeFinished = {
+                            finishDrag { onUpdateBass(draftEq.bassBoost) }
+                        },
                         valueRange = 0f..1000f,
                         colors = SliderDefaults.colors(
                             thumbColor = MaterialTheme.colorScheme.primary,
@@ -476,15 +597,26 @@ fun HighEqualizerCard(
                     Row(modifier = Modifier.fillMaxWidth()) {
                         Text("3D Surround", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                         Text(
-                            "${eqState.virtualizer / 10}%",
+                            "${activeEq.virtualizer / 10}%",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.secondary,
                         )
                     }
                     Slider(
-                        value = eqState.virtualizer.toFloat(),
-                        onValueChange = { onUpdateVirtualizer(it.roundToInt()) },
-                        onValueChangeFinished = onPersistEqNow,
+                        value = activeEq.virtualizer.toFloat(),
+                        onValueChange = { value ->
+                            val clamped = value.roundToInt().coerceIn(0, 1000)
+                            if (onEqDrag != null) {
+                                emitDrag(activeEq.copy(enabled = true, presetName = "Custom", virtualizer = clamped))
+                            } else {
+                                isDraggingEq = true
+                                draftEq = activeEq.copy(enabled = true, presetName = "Custom", virtualizer = clamped)
+                                onUpdateVirtualizer(clamped)
+                            }
+                        },
+                        onValueChangeFinished = {
+                            finishDrag { onUpdateVirtualizer(draftEq.virtualizer) }
+                        },
                         valueRange = 0f..1000f,
                         colors = SliderDefaults.colors(
                             thumbColor = MaterialTheme.colorScheme.secondary,
@@ -496,7 +628,6 @@ fun HighEqualizerCard(
 
             Spacer(Modifier.height(10.dp))
 
-            // Reverb Space Presets
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.SurroundSound, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -511,8 +642,11 @@ fun HighEqualizerCard(
             ) {
                 ReverbPreset.entries.forEach { preset ->
                     FilterChip(
-                        selected = eqState.reverbPreset == preset && eqState.enabled,
-                        onClick = { onSelectReverb(preset) },
+                        selected = activeEq.reverbPreset == preset && activeEq.enabled,
+                        onClick = {
+                            isDraggingEq = false
+                            onSelectReverb(preset)
+                        },
                         label = { Text(preset.label) },
                         modifier = Modifier.heightIn(min = 42.dp),
                     )
@@ -521,18 +655,23 @@ fun HighEqualizerCard(
 
             Spacer(Modifier.height(14.dp))
 
-            // Pro Audio Switches: Voice Clarity, Night Mode DRC, Skip Silence
             ProToggleRow(
                 title = "Voice Clarity / Dialogue Boost",
                 subtitle = "Cuts muddy bass rumble & sharpens speech/vocals",
-                checked = eqState.voiceClarity,
-                onCheckedChange = onToggleVoiceClarity,
+                checked = activeEq.voiceClarity,
+                onCheckedChange = {
+                    isDraggingEq = false
+                    onToggleVoiceClarity(it)
+                },
             )
             ProToggleRow(
                 title = "Night Mode (Dynamic Limiter)",
                 subtitle = "Tames loud explosions & lifts quiet whispers",
-                checked = eqState.nightMode,
-                onCheckedChange = onToggleNightMode,
+                checked = activeEq.nightMode,
+                onCheckedChange = {
+                    isDraggingEq = false
+                    onToggleNightMode(it)
+                },
             )
             ProToggleRow(
                 title = "Skip Silence",
@@ -543,16 +682,23 @@ fun HighEqualizerCard(
 
             Spacer(Modifier.height(10.dp))
 
-            // Pitch control
             Row(modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Rounded.GraphicEq, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Audio Pitch", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                Text("%.2fx".format(pitch), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text("%.2fx".format(activePitch), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
             Slider(
-                value = pitch,
-                onValueChange = onPitchChange,
+                value = activePitch,
+                onValueChange = { value ->
+                    isDraggingPitch = true
+                    draftPitch = value.coerceIn(0.5f, 2.0f)
+                },
+                onValueChangeFinished = {
+                    val finalPitch = draftPitch
+                    isDraggingPitch = false
+                    onPitchChange(finalPitch)
+                },
                 valueRange = 0.5f..2.0f,
             )
         }
@@ -602,6 +748,10 @@ fun ProAudioBottomSheet(
     onPitchChange: (Float) -> Unit,
     onResetEq: () -> Unit,
     onPersistEqNow: () -> Unit = {},
+    onBoostDrag: ((Int) -> Unit)? = null,
+    onBoostCommit: ((Int) -> Unit)? = null,
+    onEqDrag: ((EqualizerUiState) -> Unit)? = null,
+    onEqCommit: ((EqualizerUiState) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -627,6 +777,8 @@ fun ProAudioBottomSheet(
                 onBoostChange = onBoostChange,
                 onToggleMute = onToggleMute,
                 onPersistEqNow = onPersistEqNow,
+                onBoostDrag = onBoostDrag,
+                onBoostCommit = onBoostCommit,
             )
             HighEqualizerCard(
                 eqState = eqState,
@@ -645,6 +797,8 @@ fun ProAudioBottomSheet(
                 onPitchChange = onPitchChange,
                 onResetEq = onResetEq,
                 onPersistEqNow = onPersistEqNow,
+                onEqDrag = onEqDrag,
+                onEqCommit = onEqCommit,
             )
         }
     }

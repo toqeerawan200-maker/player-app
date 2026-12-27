@@ -44,7 +44,7 @@ fun PlayerGestureLayer(
     audioManager: AudioManager?,
     maxVolume: Int,
     durationMs: Long,
-    positionMs: Long,
+    positionProvider: () -> Long,
     playbackSpeed: Float,
     longPressSpeed: Float,
     doubleTapSeekSec: Int,
@@ -66,7 +66,7 @@ fun PlayerGestureLayer(
     val ioScope = rememberCoroutineScope()
 
     val currentDuration by rememberUpdatedState(durationMs)
-    val currentPosition by rememberUpdatedState(positionMs)
+    val currentPositionProvider by rememberUpdatedState(positionProvider)
     val currentSpeed by rememberUpdatedState(playbackSpeed)
     val currentLongPressSpeed by rememberUpdatedState(longPressSpeed)
     val currentDoubleTapSec by rememberUpdatedState(doubleTapSeekSec)
@@ -137,7 +137,7 @@ fun PlayerGestureLayer(
                 var mode = InternalGestureMode.UNDECIDED
                 var lastBrightness = readCurrentBrightness(activity)
                 var lastCombinedVol = readCurrentCombinedVolume(audioManager, safeMaxVol, currentBoostPct)
-                val startSeekPos = currentPosition
+                val startSeekPos = currentPositionProvider()
                 var seekDeltaMs = 0L
                 var seekPreviewMs = startSeekPos
                 var lastVolumeDispatchMs = 0L

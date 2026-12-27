@@ -38,7 +38,12 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,7 +58,8 @@ import kotlin.math.roundToInt
 /**
  * Custom player volume overlay shown when hardware volume buttons are pressed
  * inside Video or Audio player screens, replacing the system volume popup.
- * Controls AudioManager STREAM_MUSIC directly and reflects 0..300% boost state.
+ * Uses local dragging state for instant slider response and commits boost persistence
+ * on slider release only.
  */
 @Composable
 fun CustomVolumeHud(
@@ -65,20 +71,37 @@ fun CustomVolumeHud(
     onVolumeChange: (Int) -> Unit,
     onBoostChange: (Int) -> Unit,
     onToggleMute: () -> Unit,
+    onBoostDrag: ((Int) -> Unit)? = null,
+    onBoostCommit: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    var draggingSys by remember { mutableStateOf(false) }
+    var localSysVol by remember { mutableIntStateOf(systemVolume) }
+    LaunchedEffect(systemVolume) {
+        if (!draggingSys) localSysVol = systemVolume
+    }
+
+    var draggingBoost by remember { mutableStateOf(false) }
+    var localBoost by remember { mutableIntStateOf(volumeBoostPercent) }
+    LaunchedEffect(volumeBoostPercent) {
+        if (!draggingBoost) localBoost = volumeBoostPercent
+    }
+
     val safeMax = maxSystemVolume.coerceAtLeast(1)
-    val sysPercent = if (isMuted || systemVolume <= 0) {
+    val displaySysVol = if (draggingSys) localSysVol else systemVolume
+    val displayBoost = if (draggingBoost) localBoost else volumeBoostPercent
+
+    val sysPercent = if (isMuted || displaySysVol <= 0) {
         0
     } else {
-        ((systemVolume.toFloat() / safeMax.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
+        ((displaySysVol.toFloat() / safeMax.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
     }
     val effectivePercent = if (isMuted || sysPercent == 0) {
         0
-    } else if (volumeBoostPercent > 100 && sysPercent >= 100) {
-        volumeBoostPercent.coerceIn(100, 300)
+    } else if (displayBoost > 100 && sysPercent >= 100) {
+        displayBoost.coerceIn(100, 300)
     } else {
-        ((sysPercent * volumeBoostPercent.coerceIn(0, 300)) / 100f).roundToInt()
+        ((sysPercent * displayBoost.coerceIn(0, 300)) / 100f).roundToInt()
     }
     val isBoostActive = !isMuted && effectivePercent > 100
 
@@ -97,11 +120,10 @@ fun CustomVolumeHud(
         else -> Icons.Rounded.VolumeUp
     }
 
-    // Combined 0..1 progress visual (fills 0..100% sys vol, glows gold above 100% boost)
-    val sliderFraction = if (isMuted) 0f else (systemVolume.toFloat() / safeMax.toFloat()).coerceIn(0f, 1f)
+    val sliderFraction = if (isMuted) 0f else (displaySysVol.toFloat() / safeMax.toFloat()).coerceIn(0f, 1f)
     val animatedBoostFrac by animateFloatAsState(
-        targetValue = ((volumeBoostPercent - 100).coerceIn(0, 200) / 200f),
-        animationSpec = tween(durationMillis = 150),
+        targetValue = ((displayBoost - 100).coerceIn(0, 200) / 200f),
+        animationSpec = tween(durationMillis = if (draggingBoost) 0 else 150),
         label = "hud_boost_frac",
     )
 
@@ -181,8 +203,11 @@ fun CustomVolumeHud(
                             value = sliderFraction,
                             onValueChange = { frac ->
                                 val target = (frac * safeMax).roundToInt().coerceIn(0, safeMax)
+                                draggingSys = true
+                                localSysVol = target
                                 onVolumeChange(target)
                             },
+                            onValueChangeFinished = { draggingSys = false },
                             colors = SliderDefaults.colors(
                                 thumbColor = accentColor,
                                 activeTrackColor = accentColor,
@@ -196,8 +221,7 @@ fun CustomVolumeHud(
                     }
                 }
 
-                // Seamless 100%-300% DSP Boost bar when volume is maxed or boost > 100%
-                if (!isMuted && (sysPercent >= 95 || volumeBoostPercent > 100)) {
+                if (!isMuted && (sysPercent >= 95 || displayBoost > 100)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -242,8 +266,18 @@ fun CustomVolumeHud(
                         }
                         Spacer(Modifier.width(8.dp))
                         Slider(
-                            value = volumeBoostPercent.toFloat(),
-                            onValueChange = { onBoostChange(it.roundToInt().coerceIn(100, 300)) },
+                            value = displayBoost.toFloat(),
+                            onValueChange = { raw ->
+                                val next = raw.roundToInt().coerceIn(100, 300)
+                                draggingBoost = true
+                                localBoost = next
+                                if (onBoostDrag != null) onBoostDrag(next) else onBoostChange(next)
+                            },
+                            onValueChangeFinished = {
+                                val finalVal = localBoost
+                                draggingBoost = false
+                                if (onBoostCommit != null) onBoostCommit(finalVal) else onBoostChange(finalVal)
+                            },
                             valueRange = 100f..300f,
                             colors = SliderDefaults.colors(
                                 thumbColor = MaterialTheme.colorScheme.secondary,

@@ -88,8 +88,6 @@ data class PlaybackPreferences(
     val decoderMode: DecoderMode = DecoderMode.AUTO,
     val hudStyle: HudStyle = HudStyle.EDGE_CAPSULE,
     val appLogoOption: AppLogoOption = AppLogoOption.EMERALD_GOLD,
-    val autoCheckUpdates: Boolean = true,
-    val updateManifestUrl: String = "",
     // New M3 redesign / Language / HDR / Library preferences
     val accentColor: AccentColor = AccentColor.EMERALD,
     val dynamicColorEnabled: Boolean = false,

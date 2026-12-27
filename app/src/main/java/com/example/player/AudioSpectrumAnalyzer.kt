@@ -54,7 +54,13 @@ class AudioSpectrumAnalyzer {
     @Volatile
     var visible: Boolean = false
 
-    private val isActive: Boolean get() = enabled && visible
+    @Volatile
+    var screenOn: Boolean = true
+
+    @Volatile
+    private var isCleared: Boolean = true
+
+    val isActive: Boolean get() = enabled && visible && screenOn
 
     private val fftSize = 128
     private val halfFft = fftSize / 2
@@ -91,6 +97,7 @@ class AudioSpectrumAnalyzer {
 
     fun onPcmSampleMono(sample: Float) {
         if (!isActive) return
+        isCleared = false
         ringBuffer[ringWritePos] = sample.coerceIn(-1.5f, 1.5f)
         ringWritePos = (ringWritePos + 1) and (fftSize - 1)
     }
@@ -170,6 +177,7 @@ class AudioSpectrumAnalyzer {
             smoothedBass * 0.80f + bassTarget * 0.20f
         }
 
+        isCleared = false
         sequenceCounter++
         _frames.value = VisualizerFrame(
             bars = barsOut,
@@ -181,6 +189,7 @@ class AudioSpectrumAnalyzer {
     }
 
     fun reset() {
+        if (isCleared && _frames.value === VisualizerFrame.EMPTY) return
         ringBuffer.fill(0f)
         rawBins.fill(0f)
         smoothedBars.fill(0f)
@@ -192,6 +201,7 @@ class AudioSpectrumAnalyzer {
         smoothedEnergy = 0f
         smoothedBass = 0f
         ringWritePos = 0
+        isCleared = true
         sequenceCounter++
         _frames.value = VisualizerFrame.EMPTY
     }

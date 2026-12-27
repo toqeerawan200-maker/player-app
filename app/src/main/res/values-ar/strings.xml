@@ -76,6 +76,4 @@
     <string name="cd_thumbnail">صورة مصغرة</string>
     <string name="cd_album_art">غلاف الألبوم</string>
     <string name="cd_empty_illustration">مكتبة فارغة</string>
-    <string name="cd_frame_step_back">الإطار السابق</string>
-    <string name="cd_frame_step_forward">الإطار التالي</string>
 </resources>

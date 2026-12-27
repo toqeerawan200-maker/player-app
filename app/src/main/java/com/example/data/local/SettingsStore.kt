@@ -75,8 +75,6 @@ class SettingsStore(private val context: Context) {
         val DECODER_MODE = stringPreferencesKey("decoder_mode")
         val HUD_STYLE = stringPreferencesKey("hud_style")
         val APP_LOGO_OPTION = stringPreferencesKey("app_logo_option")
-        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
-        val UPDATE_MANIFEST_URL = stringPreferencesKey("update_manifest_url")
         val VAULT_PIN_HASH = stringPreferencesKey("vault_pin_hash")
         val VAULT_PIN_SALT = stringPreferencesKey("vault_pin_salt")
         val VAULT_BIOMETRIC_ENABLED = booleanPreferencesKey("vault_biometric_enabled")
@@ -197,8 +195,6 @@ class SettingsStore(private val context: Context) {
             decoderMode = decoder,
             hudStyle = hud,
             appLogoOption = logo,
-            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
-            updateManifestUrl = prefs[Keys.UPDATE_MANIFEST_URL].orEmpty(),
             accentColor = accent,
             dynamicColorEnabled = prefs[Keys.DYNAMIC_COLOR_ENABLED] ?: false,
             fontSizeScale = fontScale,
@@ -417,14 +413,6 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setAppLogoOption(option: AppLogoOption) {
         context.veloDataStore.edit { it[Keys.APP_LOGO_OPTION] = option.name }
-    }
-
-    suspend fun setAutoCheckUpdates(enabled: Boolean) {
-        context.veloDataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
-    }
-
-    suspend fun setUpdateManifestUrl(url: String) {
-        context.veloDataStore.edit { it[Keys.UPDATE_MANIFEST_URL] = url.trim() }
     }
 
     suspend fun setVaultBiometricEnabled(enabled: Boolean) {

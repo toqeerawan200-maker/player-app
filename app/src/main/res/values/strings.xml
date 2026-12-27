@@ -76,6 +76,4 @@
     <string name="cd_thumbnail">Media thumbnail</string>
     <string name="cd_album_art">Album artwork</string>
     <string name="cd_empty_illustration">Empty media library illustration</string>
-    <string name="cd_frame_step_back">Previous frame</string>
-    <string name="cd_frame_step_forward">Next frame</string>
 </resources>

@@ -3,6 +3,7 @@ package com.example.ui
 import android.content.Context
 import android.media.AudioManager
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -36,8 +37,6 @@ import com.example.player.AudioConversionResult
 import com.example.player.DiagnosticsHelper
 import com.example.player.DiagnosticsSnapshot
 import com.example.player.PlaybackUiState
-import com.example.player.UpdateCheckResult
-import com.example.player.UpdateChecker
 import com.example.player.VideoToAudioConverter
 import com.example.player.VisualizerFrame
 import kotlinx.coroutines.CancellationException
@@ -67,7 +66,9 @@ import com.example.player.PlaybackPositionState
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -81,13 +82,39 @@ enum class AppTab {
     SETTINGS,
 }
 
+@Immutable
+data class RootPlaybackSlice(
+    val currentItem: MediaItemData? = null,
+    val isPlaying: Boolean = false,
+    val isAudioOnlyMode: Boolean = false,
+    val isVideoSurfaceOpen: Boolean = false,
+    val isFloatingPopupOpen: Boolean = false,
+    val isAudioSheetOpen: Boolean = false,
+    val errorMessage: String? = null,
+) {
+    val hasActiveMedia: Boolean get() = currentItem != null
+}
+
+@Immutable
+data class RootChromePrefs(
+    val showTabLabels: Boolean = true,
+    val livePillEnabled: Boolean = true,
+    val customVolumeHudEnabled: Boolean = true,
+    val shakeToSkipEnabled: Boolean = false,
+    val appLogoOption: AppLogoOption = AppLogoOption.EMERALD_GOLD,
+)
+
+@Immutable
 data class LibraryUiState(
     val videos: List<MediaItemData> = emptyList(),
     val videoFolders: List<MediaFolder> = emptyList(),
+    val normalVideoFolderCount: Int = 0,
     val audioTracks: List<MediaItemData> = emptyList(),
     val audioFolders: List<MediaFolder> = emptyList(),
+    val normalAudioFolderCount: Int = 0,
     val continueWatching: List<MediaItemData> = emptyList(),
     val recentlyPlayed: List<MediaItemData> = emptyList(),
+    val videoProgressFractions: Map<String, Float> = emptyMap(),
     val isScanning: Boolean = false,
     val scanCount: Int = 0,
     val hasMediaPermission: Boolean = false,
@@ -96,6 +123,7 @@ data class LibraryUiState(
     val isVideoGrid: Boolean = false,
 )
 
+@Immutable
 data class CustomVolumeHudState(
     val visible: Boolean = false,
     val systemVolume: Int = 0,
@@ -128,6 +156,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _rawVideos = MutableStateFlow<List<MediaItemData>>(emptyList())
     private val _rawAudio = MutableStateFlow<List<MediaItemData>>(emptyList())
+    private val _hiddenVideos = MutableStateFlow<List<MediaItemData>>(emptyList())
+    private val _hiddenAudio = MutableStateFlow<List<MediaItemData>>(emptyList())
     private val _isScanning = MutableStateFlow(false)
     private val _hasPermission = MutableStateFlow(false)
     private val _searchQuery = MutableStateFlow("")
@@ -144,6 +174,22 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     val playbackState: StateFlow<PlaybackUiState> = playerController.uiState
     val positionState: StateFlow<PlaybackPositionState> = playerController.positionState
+
+    // Slow stable slice collected by VeloPlayRoot so fast playback/position changes never recompose the root tree
+    val rootPlaybackSlice: StateFlow<RootPlaybackSlice> = playbackState
+        .map { state ->
+            RootPlaybackSlice(
+                currentItem = state.currentItem,
+                isPlaying = state.isPlaying,
+                isAudioOnlyMode = state.isAudioOnlyMode,
+                isVideoSurfaceOpen = state.isVideoSurfaceOpen,
+                isFloatingPopupOpen = state.isFloatingPopupOpen,
+                isAudioSheetOpen = state.isAudioSheetOpen,
+                errorMessage = state.errorMessage,
+            )
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), RootPlaybackSlice())
 
     val themeMode: StateFlow<ThemeMode> = repo.themeMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.DARK)
@@ -181,6 +227,19 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     val playbackPreferences: StateFlow<PlaybackPreferences> = repo.playbackPreferences
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PlaybackPreferences())
 
+    val rootChromePrefs: StateFlow<RootChromePrefs> = playbackPreferences
+        .map { prefs ->
+            RootChromePrefs(
+                showTabLabels = prefs.showTabLabels,
+                livePillEnabled = prefs.livePillEnabled,
+                customVolumeHudEnabled = prefs.customVolumeHudEnabled,
+                shakeToSkipEnabled = prefs.shakeToSkipEnabled,
+                appLogoOption = prefs.appLogoOption,
+            )
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), RootChromePrefs())
+
     val visualizerFrames: StateFlow<VisualizerFrame> = playerController.visualizerFrames
 
     val hasVaultPin: StateFlow<Boolean> = repo.hasVaultPin
@@ -194,6 +253,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _liveEqualizerState = MutableStateFlow(EqualizerUiState())
     val equalizerState: StateFlow<EqualizerUiState> = _liveEqualizerState.asStateFlow()
+    val volumeBoostPercentFlow: StateFlow<Int> = _liveEqualizerState
+        .map { it.volumeBoostPercent }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 100)
     private val eqAudioApplyFlow = MutableSharedFlow<EqualizerUiState>(
         replay = 0,
         extraBufferCapacity = 1,
@@ -207,12 +270,6 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val _thumbnailCacheBytes = MutableStateFlow(0L)
     val thumbnailCacheBytes: StateFlow<Long> = _thumbnailCacheBytes.asStateFlow()
 
-    private val _updateState = MutableStateFlow<UpdateCheckResult>(UpdateCheckResult.Idle)
-    val updateState: StateFlow<UpdateCheckResult> = _updateState.asStateFlow()
-
-    private val _showUpdateDialog = MutableStateFlow(false)
-    val showUpdateDialog: StateFlow<Boolean> = _showUpdateDialog.asStateFlow()
-
     private val _conversionState = MutableStateFlow<ConversionUiState>(ConversionUiState.Idle)
     val conversionState: StateFlow<ConversionUiState> = _conversionState.asStateFlow()
     private var conversionJob: Job? = null
@@ -221,8 +278,6 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     val selfTestState: StateFlow<SelfTestState> = _selfTestState.asStateFlow()
     private var selfTestJob: Job? = null
     private var scanJob: Job? = null
-
-    private var autoUpdateChecked = false
 
     val favorites: StateFlow<List<MediaItemData>> = repo.favorites
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -245,25 +300,66 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     val progressMap: StateFlow<Map<String, PlaybackProgressEntity>> = repo.progressMap
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
-    // Run filtering, vault hiding, tag overrides, sorting, folder grouping & Continue Watching off the main thread
+    // Run filtering, vault hiding, tag overrides, sorting, folder grouping & Continue Watching off the main thread.
+    // Hidden media is strictly isolated to Folders view (only when Show hidden files & folders is ON)
+    // and never appears in main Tracks/Videos, search results, Recents, Continue Watching, or library counts.
     val libraryState: StateFlow<LibraryUiState> = combine(
-        combine(_rawVideos, _rawAudio, _isScanning, _hasPermission, _scanCount) { v, a, s, p, c ->
-            RawMediaSnapshot(v, a, s, p, c)
+        combine(
+            combine(_rawVideos, _rawAudio, _hiddenVideos, _hiddenAudio) { v, a, hv, ha ->
+                MediaSplit(v, a, hv, ha)
+            },
+            _isScanning,
+            _hasPermission,
+            _scanCount,
+            playbackPreferences.map { it.showHiddenFiles }.distinctUntilChanged(),
+        ) { split, scanning, perm, count, showHidden ->
+            RawMediaSnapshot(split.videos, split.audio, split.hiddenVideos, split.hiddenAudio, scanning, perm, count, showHidden)
         },
         combine(_searchQuery, _sortOption, _isVideoGrid) { q, s, g -> Triple(q, s, g) },
         lockedUris,
         mediaTagsMap,
         progressMap,
-    ) { snapshot, (query, sort, isGrid), hiddenUris, tags, progress ->
+    ) { snapshot, (query, sort, isGrid), vaultUris, tags, progress ->
         val visibleVideos = snapshot.videos
-            .filterNot { hiddenUris.contains(it.uri) }
+            .filterNot { it.isHidden || vaultUris.contains(it.uri) }
             .map { item -> tags[item.uri]?.let { t -> item.copy(title = t.title.ifBlank { item.title }, artistOrFolder = t.artist.ifBlank { item.artistOrFolder }) } ?: item }
         val visibleAudio = snapshot.audio
-            .filterNot { hiddenUris.contains(it.uri) }
+            .filterNot { it.isHidden || vaultUris.contains(it.uri) }
             .map { item -> tags[item.uri]?.let { t -> item.copy(title = t.title.ifBlank { item.title }, artistOrFolder = t.artist.ifBlank { item.artistOrFolder }) } ?: item }
 
         val filteredVideos = applyFilterAndSort(visibleVideos, query, sort)
         val filteredAudio = applyFilterAndSort(visibleAudio, query, sort)
+
+        val normalVideoFolders = repo.scanner.groupByFolder(visibleVideos, MediaKind.VIDEO)
+        val normalAudioFolders = repo.scanner.groupByFolder(visibleAudio, MediaKind.AUDIO)
+
+        val videoFolders = if (snapshot.showHidden) {
+            val hiddenVis = snapshot.hiddenVideos
+                .filterNot { vaultUris.contains(it.uri) }
+                .map { item ->
+                    val tagged = tags[item.uri]?.let { t -> item.copy(title = t.title.ifBlank { item.title }, artistOrFolder = t.artist.ifBlank { item.artistOrFolder }) } ?: item
+                    tagged.copy(isHidden = true)
+                }
+            val hiddenFolders = repo.scanner.groupByFolder(hiddenVis, MediaKind.VIDEO)
+                .map { it.copy(containsHidden = true) }
+            (normalVideoFolders + hiddenFolders).sortedBy { it.name.lowercase() }
+        } else {
+            normalVideoFolders
+        }
+
+        val audioFolders = if (snapshot.showHidden) {
+            val hiddenVis = snapshot.hiddenAudio
+                .filterNot { vaultUris.contains(it.uri) }
+                .map { item ->
+                    val tagged = tags[item.uri]?.let { t -> item.copy(title = t.title.ifBlank { item.title }, artistOrFolder = t.artist.ifBlank { item.artistOrFolder }) } ?: item
+                    tagged.copy(isHidden = true)
+                }
+            val hiddenFolders = repo.scanner.groupByFolder(hiddenVis, MediaKind.AUDIO)
+                .map { it.copy(containsHidden = true) }
+            (normalAudioFolders + hiddenFolders).sortedBy { it.name.lowercase() }
+        } else {
+            normalAudioFolders
+        }
 
         val videoByUri = visibleVideos.associateBy { it.uri }
         val audioByUri = visibleAudio.associateBy { it.uri }
@@ -279,13 +375,23 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             .mapNotNull { prog -> videoByUri[prog.uri] ?: audioByUri[prog.uri] }
             .take(20)
 
+        val progressFractions = HashMap<String, Float>(progress.size)
+        for ((uri, prog) in progress) {
+            if (prog.durationMs > 0L) {
+                progressFractions[uri] = (prog.positionMs.toFloat() / prog.durationMs.toFloat()).coerceIn(0f, 1f)
+            }
+        }
+
         LibraryUiState(
             videos = filteredVideos,
-            videoFolders = repo.scanner.groupByFolder(filteredVideos, MediaKind.VIDEO),
+            videoFolders = videoFolders,
+            normalVideoFolderCount = normalVideoFolders.size,
             audioTracks = filteredAudio,
-            audioFolders = repo.scanner.groupByFolder(filteredAudio, MediaKind.AUDIO),
+            audioFolders = audioFolders,
+            normalAudioFolderCount = normalAudioFolders.size,
             continueWatching = continueWatching,
             recentlyPlayed = recentlyPlayed,
+            videoProgressFractions = progressFractions,
             isScanning = snapshot.isScanning,
             scanCount = snapshot.scanCount,
             hasMediaPermission = snapshot.hasPermission,
@@ -319,7 +425,6 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     val duplicateGroups: StateFlow<List<DuplicateGroup>> = _duplicateGroups.asStateFlow()
 
     init {
-        playerController.connect()
         playerController.onPlaybackItemStarted = { item ->
             viewModelScope.launch(Dispatchers.IO) {
                 runCatching { repo.recordHistory(item) }
@@ -354,7 +459,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
         viewModelScope.launch(Dispatchers.Default) {
             eqAudioApplyFlow
-                .debounce(28L)
+                .debounce(30L)
                 .collect { state ->
                     runCatching { container.audioFxEngine.applyState(state) }
                 }
@@ -366,18 +471,6 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             repo.playbackPreferences.collect { prefs ->
                 container.audioFxEngine.setReplayGainEnabled(prefs.replayGainEnabled)
                 VeloPlayApp.setSlowMainThreadLoggingEnabled(prefs.slowMainThreadLogEnabled)
-                if (!autoUpdateChecked && prefs.autoCheckUpdates && prefs.updateManifestUrl.isNotBlank()) {
-                    autoUpdateChecked = true
-                    val res = UpdateChecker.check(
-                        manifestUrl = prefs.updateManifestUrl,
-                        currentVersionCode = BuildConfig.VERSION_CODE,
-                        currentVersionName = BuildConfig.VERSION_NAME,
-                    )
-                    _updateState.value = res
-                    if (res is UpdateCheckResult.UpdateAvailable) {
-                        _showUpdateDialog.value = true
-                    }
-                }
             }
         }
     }
@@ -405,28 +498,58 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             try {
                 val videoMap = LinkedHashMap<String, MediaItemData>(256)
                 val audioMap = LinkedHashMap<String, MediaItemData>(256)
+                val hiddenVideoMap = LinkedHashMap<String, MediaItemData>(64)
+                val hiddenAudioMap = LinkedHashMap<String, MediaItemData>(64)
                 val lock = Any()
                 if (forceIncludeHiddenOverride != null) {
                     _rawVideos.value = emptyList()
                     _rawAudio.value = emptyList()
+                    _hiddenVideos.value = emptyList()
+                    _hiddenAudio.value = emptyList()
                 }
-                fun emitVideos(chunk: List<MediaItemData>) {
+                if (!includeHidden) {
+                    _hiddenVideos.value = emptyList()
+                    _hiddenAudio.value = emptyList()
+                }
+                fun emitVideos(chunk: List<MediaItemData>, forceHidden: Boolean = false) {
                     synchronized(lock) {
+                        var normalChanged = false
+                        var hiddenChanged = false
                         for (item in chunk) {
                             val key = HiddenMediaScanner.normalizedDedupKey(item)
-                            if (!videoMap.containsKey(key)) videoMap[key] = item
+                            if (forceHidden || item.isHidden) {
+                                if (includeHidden && !hiddenVideoMap.containsKey(key)) {
+                                    hiddenVideoMap[key] = item.copy(isHidden = true)
+                                    hiddenChanged = true
+                                }
+                            } else if (!videoMap.containsKey(key)) {
+                                videoMap[key] = item
+                                normalChanged = true
+                            }
                         }
-                        _rawVideos.value = videoMap.values.toList()
+                        if (normalChanged) _rawVideos.value = videoMap.values.toList()
+                        if (hiddenChanged) _hiddenVideos.value = hiddenVideoMap.values.toList()
                         _scanCount.value = videoMap.size + audioMap.size
                     }
                 }
-                fun emitAudio(chunk: List<MediaItemData>) {
+                fun emitAudio(chunk: List<MediaItemData>, forceHidden: Boolean = false) {
                     synchronized(lock) {
+                        var normalChanged = false
+                        var hiddenChanged = false
                         for (item in chunk) {
                             val key = HiddenMediaScanner.normalizedDedupKey(item)
-                            if (!audioMap.containsKey(key)) audioMap[key] = item
+                            if (forceHidden || item.isHidden) {
+                                if (includeHidden && !hiddenAudioMap.containsKey(key)) {
+                                    hiddenAudioMap[key] = item.copy(isHidden = true)
+                                    hiddenChanged = true
+                                }
+                            } else if (!audioMap.containsKey(key)) {
+                                audioMap[key] = item
+                                normalChanged = true
+                            }
                         }
-                        _rawAudio.value = audioMap.values.toList()
+                        if (normalChanged) _rawAudio.value = audioMap.values.toList()
+                        if (hiddenChanged) _hiddenAudio.value = hiddenAudioMap.values.toList()
                         _scanCount.value = videoMap.size + audioMap.size
                     }
                 }
@@ -453,13 +576,13 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                     runCatching {
                         HiddenMediaScanner.scanAllFilesHiddenChunked(
                             context = container.appContext,
-                            onVideoChunk = { emitVideos(it) },
-                            onAudioChunk = { emitAudio(it) },
+                            onVideoChunk = { emitVideos(it, forceHidden = true) },
+                            onAudioChunk = { emitAudio(it, forceHidden = true) },
                         )
                     }.onFailure { err -> if (err is CancellationException) throw err }
                 }
 
-                // Option B: User-selected SAF folders
+                // Option B: User-selected SAF folders (kept for backward compatibility)
                 if (safTrees.isNotEmpty()) {
                     runCatching {
                         HiddenMediaScanner.scanSafTreesChunked(
@@ -742,10 +865,6 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { repo.setAppLogoOption(option) }
     }
 
-    fun setAutoCheckUpdates(enabled: Boolean) {
-        viewModelScope.launch { repo.setAutoCheckUpdates(enabled) }
-    }
-
     fun setAccentColor(color: AccentColor) {
         viewModelScope.launch { repo.setAccentColor(color) }
     }
@@ -939,33 +1058,6 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             repo.resetSettingsToDefaults()
             resetEqualizer()
         }
-    }
-
-    fun setUpdateManifestUrl(url: String) {
-        viewModelScope.launch {
-            repo.setUpdateManifestUrl(url.trim())
-            autoUpdateChecked = false
-        }
-    }
-
-    fun checkForUpdates(urlOverride: String? = null) {
-        val targetUrl = (urlOverride ?: playbackPreferences.value.updateManifestUrl).trim()
-        viewModelScope.launch {
-            _updateState.value = UpdateCheckResult.Checking
-            val result = UpdateChecker.check(
-                manifestUrl = targetUrl,
-                currentVersionCode = BuildConfig.VERSION_CODE,
-                currentVersionName = BuildConfig.VERSION_NAME,
-            )
-            _updateState.value = result
-            if (result is UpdateCheckResult.UpdateAvailable) {
-                _showUpdateDialog.value = true
-            }
-        }
-    }
-
-    fun dismissUpdateDialog() {
-        _showUpdateDialog.value = false
     }
 
     fun startVideoToAudioConversion(context: Context, item: MediaItemData) {
@@ -1210,16 +1302,54 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         super.onCleared()
     }
 
+    fun setScreenOn(screenOn: Boolean) {
+        container.audioFxEngine.setScreenOn(screenOn)
+        playerController.setUiVisible(screenOn)
+    }
+
+    fun setUiVisible(visible: Boolean) {
+        playerController.setUiVisible(visible)
+    }
+
     private fun commitEqualizerState(next: EqualizerUiState, immediatePersist: Boolean = false) {
         lastLocalEqMutationMs = System.currentTimeMillis()
         _liveEqualizerState.value = next
-        // Instant lock-free PCM boost + debounced (~28ms) hardware AudioFX apply on background thread
+        // Instant lock-free PCM boost + debounced (~30ms) hardware AudioFX apply on background thread
         container.audioFxEngine.boostProcessor.boostPercent = next.volumeBoostPercent.coerceIn(0, 300)
         eqAudioApplyFlow.tryEmit(next)
         if (immediatePersist) {
             eqPersistJob?.cancel()
             eqPersistJob = viewModelScope.launch(Dispatchers.IO) { repo.saveEqualizer(next) }
         }
+    }
+
+    /**
+     * Live slider drag hook: sends directly to AudioFxEngine via the conflated/debounced
+     * background flow without mutating global StateFlow on every drag frame.
+     */
+    fun dragEqualizerState(next: EqualizerUiState) {
+        lastLocalEqMutationMs = System.currentTimeMillis()
+        container.audioFxEngine.boostProcessor.boostPercent = next.volumeBoostPercent.coerceIn(0, 300)
+        eqAudioApplyFlow.tryEmit(next)
+    }
+
+    /**
+     * Persists the final slider value once the user releases the thumb (onValueChangeFinished).
+     */
+    fun commitDraggedEqualizerState(next: EqualizerUiState) {
+        commitEqualizerState(next, immediatePersist = true)
+    }
+
+    fun dragVolumeBoostPercent(percent: Int) {
+        val clamped = percent.coerceIn(0, 300)
+        lastLocalEqMutationMs = System.currentTimeMillis()
+        container.audioFxEngine.boostProcessor.boostPercent = clamped
+        eqAudioApplyFlow.tryEmit(_liveEqualizerState.value.copy(volumeBoostPercent = clamped))
+    }
+
+    fun commitVolumeBoostPercent(percent: Int) {
+        val clamped = percent.coerceIn(0, 300)
+        commitEqualizerState(_liveEqualizerState.value.copy(volumeBoostPercent = clamped), immediatePersist = true)
     }
 
     fun persistEqualizerNow() {
@@ -1316,12 +1446,22 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    private data class MediaSplit(
+        val videos: List<MediaItemData>,
+        val audio: List<MediaItemData>,
+        val hiddenVideos: List<MediaItemData>,
+        val hiddenAudio: List<MediaItemData>,
+    )
+
     private data class RawMediaSnapshot(
         val videos: List<MediaItemData>,
         val audio: List<MediaItemData>,
+        val hiddenVideos: List<MediaItemData>,
+        val hiddenAudio: List<MediaItemData>,
         val isScanning: Boolean,
         val hasPermission: Boolean,
         val scanCount: Int,
+        val showHidden: Boolean,
     )
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {

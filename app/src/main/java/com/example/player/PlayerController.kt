@@ -1,11 +1,8 @@
 package com.example.player
 
-import android.app.ForegroundServiceStartNotAllowedException
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -60,9 +57,12 @@ import kotlin.math.sin
 data class PlaybackPositionState(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    val bufferedPositionMs: Long = 0L,
 ) {
     val progressFraction: Float
         get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val bufferedFraction: Float
+        get() = if (durationMs > 0L) (bufferedPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 }
 
 @Immutable
@@ -166,7 +166,12 @@ class PlayerController(
     private var pendingAction: ((Player) -> Unit)? = null
     private var lastSavedPosMs: Long = -1L
     private var lastNotifUpdateMs: Long = 0L
-    private var lastUiPosPushMs: Long = 0L
+    @Volatile
+    private var isUiVisible: Boolean = true
+
+    fun setUiVisible(visible: Boolean) {
+        isUiVisible = visible
+    }
     private var activePrefs: PlaybackPreferences = PlaybackPreferences()
     private var crossfadeArmedForIndex: Int = -1
     private var isPerformingGapPause: Boolean = false
@@ -601,7 +606,6 @@ class PlayerController(
     fun connect() {
         try {
             if (controllerFuture != null) return
-            ensureServiceStartedSafely()
             val sessionToken = SessionToken(context, ComponentName(context, PlaybackService::class.java))
             val future = MediaController.Builder(context, sessionToken).buildAsync()
             controllerFuture = future
@@ -658,33 +662,6 @@ class PlayerController(
         }
     }
 
-    private fun ensureServiceStartedSafely() {
-        val intent = Intent(context, PlaybackService::class.java)
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (!VeloPlayApp.isInForeground) {
-                    Log.w(TAG, "Skipping foreground service start while app is backgrounded")
-                    return
-                }
-                context.startForegroundService(intent)
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startService(intent)
-            } else {
-                context.startService(intent)
-            }
-        } catch (ise: IllegalStateException) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ise is ForegroundServiceStartNotAllowedException) {
-                Log.w(TAG, "ForegroundServiceStartNotAllowedException caught safely", ise)
-            } else {
-                Log.w(TAG, "Service start deferred (IllegalStateException)", ise)
-            }
-        } catch (se: SecurityException) {
-            Log.w(TAG, "Service start blocked by SecurityException", se)
-        } catch (t: Throwable) {
-            Log.w(TAG, "Service start failed safely", t)
-        }
-    }
-
     internal fun bindLocalPlayer(player: Player, secondaryCrossfadePlayer: ExoPlayer? = null) {
         try {
             localServicePlayer = player
@@ -715,6 +692,7 @@ class PlayerController(
     private fun withPlayer(action: (Player) -> Unit) {
         val player = activePlayer()
         if (player != null) {
+            pendingAction = null
             try {
                 action(player)
             } catch (t: Throwable) {
@@ -872,6 +850,10 @@ class PlayerController(
                             positionMs = ioParams.first,
                         )
                     }
+                    _positionState.value = PlaybackPositionState(
+                        positionMs = ioParams.first,
+                        durationMs = prepared.targetItem.durationMs,
+                    )
 
                     runCatching { onPlaybackItemStarted?.invoke(prepared.targetItem) }
 
@@ -1091,21 +1073,6 @@ class PlayerController(
         }
     }
 
-    fun stepFrame(forward: Boolean) {
-        try {
-            val player = activePlayer() ?: return
-            player.pause()
-            val delta = if (forward) 33L else -33L
-            val dur = player.duration.takeIf { it > 0L } ?: _positionState.value.durationMs
-            val target = (player.currentPosition + delta).coerceIn(0L, dur.coerceAtLeast(0L))
-            player.seekTo(target)
-            _positionState.value = PlaybackPositionState(target, dur)
-            _uiState.update { it.copy(positionMs = target, isPlaying = false) }
-        } catch (t: Throwable) {
-            Log.w(TAG, "stepFrame failed", t)
-        }
-    }
-
     fun jumpToQueueIndex(index: Int) {
         try {
             val current = _uiState.value
@@ -1140,13 +1107,14 @@ class PlayerController(
     }
 
     fun seekTo(positionMs: Long) {
-        val clamped = positionMs.coerceIn(0L, _uiState.value.durationMs.coerceAtLeast(0L))
-        _uiState.update { it.copy(positionMs = clamped) }
+        val dur = _positionState.value.durationMs.takeIf { it > 0L } ?: _uiState.value.durationMs.coerceAtLeast(0L)
+        val clamped = positionMs.coerceIn(0L, dur)
+        _positionState.value = _positionState.value.copy(positionMs = clamped, durationMs = dur)
         withPlayer { player -> player.seekTo(clamped) }
     }
 
     fun seekBy(deltaMs: Long) {
-        val current = runCatching { activePlayer()?.currentPosition }.getOrNull() ?: _uiState.value.positionMs
+        val current = runCatching { activePlayer()?.currentPosition }.getOrNull() ?: _positionState.value.positionMs
         seekTo(current + deltaMs)
     }
 
@@ -1219,7 +1187,7 @@ class PlayerController(
 
     fun setAbLoopPoint() {
         val state = _uiState.value
-        val pos = runCatching { activePlayer()?.currentPosition }.getOrNull() ?: state.positionMs
+        val pos = runCatching { activePlayer()?.currentPosition }.getOrNull() ?: _positionState.value.positionMs
         when {
             state.abStartMs == null -> _uiState.update { it.copy(abStartMs = pos, abEndMs = null) }
             state.abEndMs == null -> {
@@ -1385,6 +1353,7 @@ class PlayerController(
                 player.stop()
                 player.clearMediaItems()
             }
+            _positionState.value = PlaybackPositionState()
             _uiState.update {
                 PlaybackUiState(
                     subtitleSettings = it.subtitleSettings.copy(externalUri = null, externalLabel = null),
@@ -1439,7 +1408,7 @@ class PlayerController(
                         .build()
 
                     val updatedMediaItem = item.toMedia3ItemOrNull(subtitleConfig) ?: return@launch
-                    val currentPos = activePlayer()?.currentPosition ?: _uiState.value.positionMs
+                    val currentPos = activePlayer()?.currentPosition ?: _positionState.value.positionMs
                     val wasPlaying = activePlayer()?.isPlaying ?: _uiState.value.isPlaying
 
                     withPlayer { player ->
@@ -1578,6 +1547,7 @@ class PlayerController(
                     if (player != null) {
                         val pos = player.currentPosition.coerceAtLeast(0L)
                         val dur = player.duration.takeIf { d -> d > 0L } ?: _uiState.value.durationMs
+                        val buf = runCatching { player.bufferedPosition.coerceAtLeast(0L) }.getOrDefault(0L)
                         val state = _uiState.value
                         // Enforce A-B repeat loop precisely
                         if (state.abStartMs != null && state.abEndMs != null && pos >= state.abEndMs) {
@@ -1586,18 +1556,21 @@ class PlayerController(
                         // Trigger dual-player equal-power crossfade or software fade fallback
                         maybeStartCrossfade(player, pos, dur, state)
 
-                        // Always emit to lightweight positionState (only player chrome observes this)
-                        _positionState.value = PlaybackPositionState(pos, dur)
-                        val now = System.currentTimeMillis()
-                        // Throttle _uiState position sync to 1/sec so list/mini-player stay at 60fps
-                        if (now - lastUiPosPushMs >= 1000L) {
-                            lastUiPosPushMs = now
-                            _uiState.update { it.copy(positionMs = pos, durationMs = dur) }
+                        // Emit ONLY to the lightweight positionState flow (never into PlaybackUiState)
+                        _positionState.value = PlaybackPositionState(
+                            positionMs = pos,
+                            durationMs = dur,
+                            bufferedPositionMs = buf,
+                        )
+                        // Sync duration into slow PlaybackUiState only when duration actually changes
+                        if (dur > 0L && dur != state.durationMs) {
+                            _uiState.update { it.copy(durationMs = dur) }
                         }
+                        val now = System.currentTimeMillis()
                         if (dur > 0L && kotlin.math.abs(pos - lastSavedPosMs) > 5000L) {
                             lastSavedPosMs = pos
-                            _uiState.value.currentItem?.let { item ->
-                                launch {
+                            state.currentItem?.let { item ->
+                                launch(Dispatchers.IO) {
                                     runCatching { repository.saveProgress(item.uri, pos, dur) }
                                 }
                             }
@@ -1611,7 +1584,7 @@ class PlayerController(
                                 continuousPlaybackStartElapsedMs = nowElapsed
                             } else if (nowElapsed - continuousPlaybackStartElapsedMs >= HEALTHY_PLAYBACK_MS) {
                                 healthyPlaybackMarkedForSession = true
-                                launch {
+                                launch(Dispatchers.IO) {
                                     runCatching {
                                         VeloPlayApp.clearLastCrash(context)
                                         repository.setLastSuccessfulPlaybackMs(System.currentTimeMillis())
@@ -1625,7 +1598,7 @@ class PlayerController(
                 } catch (t: Throwable) {
                     Log.w(TAG, "Ticker iteration error", t)
                 }
-                delay(200L)
+                delay(if (isUiVisible) 250L else 1000L)
             }
         }
     }
@@ -1785,8 +1758,8 @@ class PlayerController(
                 enabled = activePrefs.liveUpdateNotifEnabled && state.hasActiveMedia,
                 item = state.currentItem,
                 isPlaying = state.isPlaying,
-                positionMs = state.positionMs,
-                durationMs = state.durationMs,
+                positionMs = _positionState.value.positionMs,
+                durationMs = _positionState.value.durationMs.takeIf { it > 0L } ?: state.durationMs,
                 isAudioOnly = state.isAudioOnlyMode,
             )
         } catch (t: Throwable) {
@@ -1798,7 +1771,7 @@ class PlayerController(
         runCatching {
             val state = _uiState.value
             val item = state.currentItem ?: return
-            val pos = runCatching { activePlayer()?.currentPosition }.getOrNull() ?: state.positionMs
+            val pos = runCatching { activePlayer()?.currentPosition }.getOrNull() ?: _positionState.value.positionMs
             val dur = runCatching { activePlayer()?.duration?.takeIf { it > 0L } }.getOrNull() ?: state.durationMs
             if (dur > 0L) {
                 scope.launch {

@@ -81,7 +81,7 @@ class BoostAudioProcessor(
             // Fast bypass when completely neutral, still tapping PCM for real-time visualizer
             val isNeutral = boostPercent == 100 && preampDb == 0f && replayGainDb == 0f && !nightModeEnabled && !voiceClarityEnabled
             if (isNeutral) {
-                if (spectrumAnalyzer.enabled) {
+                if (spectrumAnalyzer.isActive) {
                     tapNeutralSamples(inputBuffer, encoding, channelCount)
                 }
                 outputBuffer.put(inputBuffer)
@@ -115,7 +115,7 @@ class BoostAudioProcessor(
                             processed = sign * (mag * 1.45f / (1f + mag * 0.85f))
                         }
                         processed = if (softLimitActive) softClip(processed) else processed.coerceIn(-1f, 1f)
-                        if (chIdx % channelCount == 0 && spectrumAnalyzer.enabled) {
+                        if (chIdx % channelCount == 0 && spectrumAnalyzer.isActive) {
                             pushDecimatedSample(processed)
                         }
                         val outShort = (processed * 32767f)
@@ -147,7 +147,7 @@ class BoostAudioProcessor(
                             processed = sign * (mag * 1.45f / (1f + mag * 0.85f))
                         }
                         processed = if (softLimitActive) softClip(processed) else processed.coerceIn(-1f, 1f)
-                        if (chIdx % channelCount == 0 && spectrumAnalyzer.enabled) {
+                        if (chIdx % channelCount == 0 && spectrumAnalyzer.isActive) {
                             pushDecimatedSample(processed)
                         }
                         outputBuffer.putFloat(processed)

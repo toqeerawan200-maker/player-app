@@ -81,30 +81,30 @@ object HiddenMediaScanner {
         val videoBuf = ArrayList<MediaItemData>(CHUNK_SIZE)
         val audioBuf = ArrayList<MediaItemData>(CHUNK_SIZE)
         val visitedDirs = HashSet<String>()
-        val stack = ArrayDeque<Pair<File, Int>>()
+        val stack = ArrayDeque<Triple<File, Int, Boolean>>()
         var discovered = 0
 
         for (root in roots) {
-            stack.addLast(root to 0)
+            stack.addLast(Triple(root, 0, false))
         }
 
         while (stack.isNotEmpty() && discovered < MAX_ITEMS_PER_SCAN) {
             currentCoroutineContext().ensureActive()
-            val (dir, depth) = stack.removeLast()
+            val (dir, depth, inheritedHidden) = stack.removeLast()
             val canonical = runCatching { dir.canonicalPath }.getOrNull() ?: dir.absolutePath
             if (!visitedDirs.add(canonical)) continue
             if (shouldSkipSystemDir(canonical)) continue
 
             val children = runCatching { dir.listFiles() }.getOrNull() ?: continue
             val hasNoMedia = children.any { it.name.equals(".nomedia", ignoreCase = true) }
-            val dirIsHidden = dir.name.startsWith(".") || hasNoMedia || isPathHidden(canonical)
+            val dirIsHidden = inheritedHidden || dir.name.startsWith(".") || hasNoMedia || isPathHidden(canonical)
 
             for (child in children) {
                 currentCoroutineContext().ensureActive()
                 if (discovered >= MAX_ITEMS_PER_SCAN) break
                 if (child.isDirectory) {
                     if (depth < MAX_DEPTH && !child.name.equals("proc", true) && !child.name.equals("sys", true)) {
-                        stack.addLast(child to depth + 1)
+                        stack.addLast(Triple(child, depth + 1, dirIsHidden))
                     }
                     continue
                 }

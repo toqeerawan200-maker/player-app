@@ -76,6 +76,4 @@
     <string name="cd_thumbnail">تھمب نیل</string>
     <string name="cd_album_art">البیوم کور</string>
     <string name="cd_empty_illustration">خالی لائبریری</string>
-    <string name="cd_frame_step_back">پچھلا فریم</string>
-    <string name="cd_frame_step_forward">اگلا فریم</string>
 </resources>

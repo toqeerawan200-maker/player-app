@@ -2,13 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -26,13 +20,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -79,16 +73,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -99,6 +95,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.example.R
 import com.example.data.model.AudioTapMode
@@ -107,7 +104,9 @@ import com.example.data.model.MediaKind
 import com.example.data.model.MediaTagOverride
 import com.example.data.model.VisualizerStyle
 import com.example.player.LyricsSyncHelper
+import com.example.player.PlaybackPositionState
 import com.example.player.PlaybackUiState
+import com.example.player.RecompDiagnostics
 import com.example.player.VisualizerFrame
 import com.example.ui.components.AudioWaveformVisualizer
 import com.example.ui.components.IslamicPatternOverlay
@@ -116,17 +115,20 @@ import com.example.ui.components.RadialVisualizerHalo
 import com.example.ui.components.formatDuration
 import com.example.ui.theme.NotoNaskhArabicFamily
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun AudioPlayerSheet(
     playbackState: PlaybackUiState,
+    positionStateFlow: StateFlow<PlaybackPositionState>,
     volumeBoostPercent: Int,
     audioTapMode: AudioTapMode,
     doubleTapSeekSec: Int,
     visualizerEnabled: Boolean,
     visualizerStyle: VisualizerStyle,
     visualizerSensitivity: Float,
-    visualizerFrame: VisualizerFrame,
+    visualizerFramesFlow: StateFlow<VisualizerFrame>,
+    isScreenOn: Boolean,
     tagOverride: MediaTagOverride?,
     isFavorite: Boolean,
     onClose: () -> Unit,
@@ -151,9 +153,8 @@ fun AudioPlayerSheet(
     onSetSpeed: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    RecompDiagnostics.record("AudioPlayerSheet")
     val item = playbackState.currentItem ?: return
-    var sliderDragging by remember { mutableStateOf(false) }
-    var dragPos by remember { mutableStateOf(0f) }
     var showLyricsOverlay by remember(item.uri) { mutableStateOf(false) }
     var tapBadgeText by remember { mutableStateOf<String?>(null) }
     var tapBadgeIsForward by remember { mutableStateOf(true) }
@@ -167,23 +168,11 @@ fun AudioPlayerSheet(
         }
     }
 
-    val rotationTransition = rememberInfiniteTransition(label = "vinyl")
-    val angle by rotationTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(22000, easing = LinearEasing), RepeatMode.Restart),
-        label = "angle",
-    )
-
-    val displayPosMs = if (sliderDragging) dragPos.toLong() else playbackState.positionMs
     val lyricsText = tagOverride?.lyrics.orEmpty()
     val syncedLyrics = remember(item.uri, lyricsText, item.filePath) {
         val fromTag = LyricsSyncHelper.parseLrc(lyricsText)
         if (fromTag.isNotEmpty()) fromTag else LyricsSyncHelper.tryLoadSidecarLrc(item.filePath)
     }
-    val activeLyricIdx = if (syncedLyrics.isNotEmpty()) {
-        LyricsSyncHelper.activeLineIndex(syncedLyrics, displayPosMs)
-    } else -1
 
     Box(
         modifier = modifier
@@ -314,123 +303,22 @@ fun AudioPlayerSheet(
                     contentAlignment = Alignment.Center,
                 ) {
                 if (showLyricsOverlay) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f),
-                        shape = RoundedCornerShape(24.dp),
-                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(18.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = if (lyricsText.isBlank() && syncedLyrics.isEmpty()) Arrangement.Center else Arrangement.Top,
-                        ) {
-                            when {
-                                syncedLyrics.isNotEmpty() -> {
-                                    syncedLyrics.forEachIndexed { idx, line ->
-                                        val isCurrent = idx == activeLyricIdx
-                                        Text(
-                                            text = line.text,
-                                            fontFamily = NotoNaskhArabicFamily,
-                                            fontSize = if (isCurrent) 19.sp else 15.sp,
-                                            lineHeight = if (isCurrent) 29.sp else 24.sp,
-                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.padding(vertical = 4.dp),
-                                        )
-                                    }
-                                }
-                                lyricsText.isBlank() -> {
-                                    Icon(Icons.Rounded.Lyrics, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
-                                    Spacer(Modifier.height(10.dp))
-                                    Text("No lyrics added yet", style = MaterialTheme.typography.titleMedium)
-                                    Spacer(Modifier.height(10.dp))
-                                    OutlinedButton(onClick = onOpenLyricsEditor) {
-                                        Icon(Icons.Rounded.EditNote, null, Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Add Lyrics")
-                                    }
-                                }
-                                else -> {
-                                    Text(
-                                        text = lyricsText,
-                                        fontFamily = NotoNaskhArabicFamily,
-                                        fontSize = 17.sp,
-                                        lineHeight = 28.sp,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        textAlign = TextAlign.Center,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    AudioLyricsOverlayLeaf(
+                        lyricsText = lyricsText,
+                        syncedLyrics = syncedLyrics,
+                        positionStateFlow = positionStateFlow,
+                        onOpenLyricsEditor = onOpenLyricsEditor,
+                    )
                 } else {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (visualizerEnabled && visualizerStyle == VisualizerStyle.RADIAL) {
-                            RadialVisualizerHalo(
-                                frame = visualizerFrame,
-                                isPlaying = playbackState.isPlaying,
-                                primaryColor = MaterialTheme.colorScheme.primary,
-                                secondaryColor = MaterialTheme.colorScheme.secondary,
-                                sensitivity = visualizerSensitivity,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                        val bassScale by animateFloatAsState(
-                            targetValue = if (playbackState.isPlaying && visualizerEnabled) {
-                                1f + (visualizerFrame.bass * visualizerSensitivity * 0.036f).coerceIn(0f, 0.055f)
-                            } else {
-                                1f
-                            },
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
-                            label = "disc_bass_scale",
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize(if (visualizerEnabled && visualizerStyle == VisualizerStyle.RADIAL) 0.77f else 0.94f)
-                                .scale(bassScale)
-                                .clip(CircleShape)
-                                .border(
-                                    width = 3.dp,
-                                    brush = Brush.sweepGradient(
-                                        listOf(
-                                            MaterialTheme.colorScheme.primary,
-                                            MaterialTheme.colorScheme.secondary,
-                                            MaterialTheme.colorScheme.primary,
-                                        ),
-                                    ),
-                                    shape = CircleShape,
-                                )
-                                .padding(10.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            MediaThumbnail(
-                                item = item,
-                                cornerRadius = 180.dp,
-                                showDurationBadge = false,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .rotate(if (playbackState.isPlaying) angle else 0f),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.background)
-                                    .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), CircleShape),
-                            )
-                        }
-                    }
+                    AudioDiscCenterpieceLeaf(
+                        item = item,
+                        isPlaying = playbackState.isPlaying,
+                        visualizerEnabled = visualizerEnabled,
+                        visualizerStyle = visualizerStyle,
+                        visualizerSensitivity = visualizerSensitivity,
+                        visualizerFramesFlow = visualizerFramesFlow,
+                        isScreenOn = isScreenOn,
+                    )
                 }
                 }
 
@@ -492,7 +380,6 @@ fun AudioPlayerSheet(
 
             if (visualizerEnabled) {
                 val haptics = LocalHapticFeedback.current
-                val energyAlpha = (0.20f + visualizerFrame.energy * 0.36f).coerceIn(0.20f, 0.56f)
                 val stripStyle = if (visualizerStyle == VisualizerStyle.RADIAL) {
                     VisualizerStyle.MIRROR_WAVE
                 } else {
@@ -508,7 +395,7 @@ fun AudioPlayerSheet(
                     color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f),
                     border = BorderStroke(
                         width = 1.dp,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = energyAlpha),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.34f),
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -521,12 +408,13 @@ fun AudioPlayerSheet(
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         AudioWaveformVisualizer(
-                            frame = visualizerFrame,
+                            framesFlow = visualizerFramesFlow,
                             isPlaying = playbackState.isPlaying,
                             style = stripStyle,
                             primaryColor = MaterialTheme.colorScheme.primary,
                             secondaryColor = MaterialTheme.colorScheme.secondary,
                             sensitivity = visualizerSensitivity,
+                            isScreenOn = isScreenOn,
                             modifier = Modifier.fillMaxSize(),
                         )
                         Row(
@@ -539,9 +427,7 @@ fun AudioPlayerSheet(
                                     .clip(CircleShape)
                                     .background(
                                         if (playbackState.isPlaying) {
-                                            MaterialTheme.colorScheme.primary.copy(
-                                                alpha = (0.55f + visualizerFrame.energy * 0.45f).coerceIn(0.55f, 1f),
-                                            )
+                                            MaterialTheme.colorScheme.primary
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                                         },
@@ -601,40 +487,14 @@ fun AudioPlayerSheet(
 
             Spacer(Modifier.height(12.dp))
 
-            // Progress Slider
-            val maxDur = playbackState.durationMs.coerceAtLeast(1L).toFloat()
-            Slider(
-                value = displayPosMs.toFloat().coerceIn(0f, maxDur),
-                onValueChange = {
-                    sliderDragging = true
-                    dragPos = it
-                },
-                onValueChangeFinished = {
-                    sliderDragging = false
-                    onSeekTo(dragPos.toLong())
-                },
-                valueRange = 0f..maxDur,
-                colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant,
-                ),
-                modifier = Modifier.fillMaxWidth(),
+            // Isolated leaf Progress Slider so position ticks never recompose the sheet
+            AudioScrubberLeaf(
+                positionStateFlow = positionStateFlow,
+                fallbackDurationMs = playbackState.durationMs,
+                abStartMs = playbackState.abStartMs,
+                abEndMs = playbackState.abEndMs,
+                onSeekTo = onSeekTo,
             )
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Text(formatDuration(displayPosMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.weight(1f))
-                if (playbackState.abStartMs != null) {
-                    val abText = if (playbackState.abEndMs != null) {
-                        "A ${formatDuration(playbackState.abStartMs)} → B ${formatDuration(playbackState.abEndMs)}"
-                    } else {
-                        "A ${formatDuration(playbackState.abStartMs)} → …"
-                    }
-                    Text(abText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-                    Spacer(Modifier.weight(1f))
-                }
-                Text(formatDuration(playbackState.durationMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
 
             Spacer(Modifier.height(14.dp))
 
@@ -771,5 +631,217 @@ fun AudioPlayerSheet(
             }
             Spacer(Modifier.height(6.dp))
         }
+    }
+}
+
+@Composable
+private fun AudioDiscCenterpieceLeaf(
+    item: MediaItemData,
+    isPlaying: Boolean,
+    visualizerEnabled: Boolean,
+    visualizerStyle: VisualizerStyle,
+    visualizerSensitivity: Float,
+    visualizerFramesFlow: StateFlow<VisualizerFrame>,
+    isScreenOn: Boolean,
+) {
+    val angle = remember { mutableFloatStateOf(0f) }
+    val bassScale = remember { mutableFloatStateOf(1f) }
+    val latestSensitivity by rememberUpdatedState(visualizerSensitivity)
+    val latestVizEnabled by rememberUpdatedState(visualizerEnabled)
+
+    LaunchedEffect(isPlaying, isScreenOn) {
+        if (!isPlaying || !isScreenOn) {
+            bassScale.floatValue = 1f
+            return@LaunchedEffect
+        }
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (lastNanos != 0L) {
+                    val dtSec = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    angle.floatValue = (angle.floatValue + dtSec * (360f / 22f)) % 360f
+                    val targetScale = if (latestVizEnabled) {
+                        1f + (visualizerFramesFlow.value.bass * latestSensitivity * 0.036f).coerceIn(0f, 0.055f)
+                    } else {
+                        1f
+                    }
+                    bassScale.floatValue += (targetScale - bassScale.floatValue) * (dtSec * 12f).coerceIn(0f, 1f)
+                }
+                lastNanos = now
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (visualizerEnabled && visualizerStyle == VisualizerStyle.RADIAL) {
+            RadialVisualizerHalo(
+                framesFlow = visualizerFramesFlow,
+                isPlaying = isPlaying,
+                primaryColor = MaterialTheme.colorScheme.primary,
+                secondaryColor = MaterialTheme.colorScheme.secondary,
+                sensitivity = visualizerSensitivity,
+                isScreenOn = isScreenOn,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize(if (visualizerEnabled && visualizerStyle == VisualizerStyle.RADIAL) 0.77f else 0.94f)
+                .graphicsLayer {
+                    scaleX = bassScale.floatValue
+                    scaleY = bassScale.floatValue
+                }
+                .clip(CircleShape)
+                .border(
+                    width = 3.dp,
+                    brush = Brush.sweepGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primary,
+                            MaterialTheme.colorScheme.secondary,
+                            MaterialTheme.colorScheme.primary,
+                        ),
+                    ),
+                    shape = CircleShape,
+                )
+                .padding(10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            MediaThumbnail(
+                item = item,
+                cornerRadius = 180.dp,
+                showDurationBadge = false,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { rotationZ = angle.floatValue },
+            )
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.background)
+                    .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), CircleShape),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AudioLyricsOverlayLeaf(
+    lyricsText: String,
+    syncedLyrics: List<com.example.player.SyncedLyricLine>,
+    positionStateFlow: StateFlow<PlaybackPositionState>,
+    onOpenLyricsEditor: () -> Unit,
+) {
+    val pos by positionStateFlow.collectAsStateWithLifecycle()
+    val activeLyricIdx = if (syncedLyrics.isNotEmpty()) {
+        LyricsSyncHelper.activeLineIndex(syncedLyrics, pos.positionMs)
+    } else -1
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f),
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = if (lyricsText.isBlank() && syncedLyrics.isEmpty()) Arrangement.Center else Arrangement.Top,
+        ) {
+            when {
+                syncedLyrics.isNotEmpty() -> {
+                    syncedLyrics.forEachIndexed { idx, line ->
+                        val isCurrent = idx == activeLyricIdx
+                        Text(
+                            text = line.text,
+                            fontFamily = NotoNaskhArabicFamily,
+                            fontSize = if (isCurrent) 19.sp else 15.sp,
+                            lineHeight = if (isCurrent) 29.sp else 24.sp,
+                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(vertical = 4.dp),
+                        )
+                    }
+                }
+                lyricsText.isBlank() -> {
+                    Icon(Icons.Rounded.Lyrics, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Text("No lyrics added yet", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(onClick = onOpenLyricsEditor) {
+                        Icon(Icons.Rounded.EditNote, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add Lyrics")
+                    }
+                }
+                else -> {
+                    Text(
+                        text = lyricsText,
+                        fontFamily = NotoNaskhArabicFamily,
+                        fontSize = 17.sp,
+                        lineHeight = 28.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AudioScrubberLeaf(
+    positionStateFlow: StateFlow<PlaybackPositionState>,
+    fallbackDurationMs: Long,
+    abStartMs: Long?,
+    abEndMs: Long?,
+    onSeekTo: (Long) -> Unit,
+) {
+    val positionState by positionStateFlow.collectAsStateWithLifecycle()
+    var sliderDragging by remember { mutableStateOf(false) }
+    var dragPos by remember { mutableFloatStateOf(0f) }
+
+    val totalDurationMs = positionState.durationMs.takeIf { it > 0L } ?: fallbackDurationMs
+    val maxDur = totalDurationMs.coerceAtLeast(1L).toFloat()
+    val displayPosMs = if (sliderDragging) dragPos.toLong() else positionState.positionMs
+
+    Slider(
+        value = displayPosMs.toFloat().coerceIn(0f, maxDur),
+        onValueChange = {
+            sliderDragging = true
+            dragPos = it
+        },
+        onValueChangeFinished = {
+            sliderDragging = false
+            onSeekTo(dragPos.toLong())
+        },
+        valueRange = 0f..maxDur,
+        colors = SliderDefaults.colors(
+            thumbColor = MaterialTheme.colorScheme.primary,
+            activeTrackColor = MaterialTheme.colorScheme.primary,
+            inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Row(modifier = Modifier.fillMaxWidth()) {
+        Text(formatDuration(displayPosMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.weight(1f))
+        if (abStartMs != null) {
+            val abText = if (abEndMs != null) {
+                "A ${formatDuration(abStartMs)} → B ${formatDuration(abEndMs)}"
+            } else {
+                "A ${formatDuration(abStartMs)} → …"
+            }
+            Text(abText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+            Spacer(Modifier.weight(1f))
+        }
+        Text(formatDuration(totalDurationMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

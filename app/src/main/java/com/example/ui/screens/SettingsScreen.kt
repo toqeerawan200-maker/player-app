@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.widget.Toast
@@ -35,11 +34,7 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.CreateNewFolder
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HdrOn
 import androidx.compose.material.icons.rounded.HealthAndSafety
@@ -50,23 +45,17 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.QueuePlayNext
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -80,6 +69,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -120,14 +110,16 @@ import com.example.data.model.ThemeMode
 import com.example.data.model.VisualizerStyle
 import com.example.player.DiagnosticsHelper
 import com.example.player.DiagnosticsSnapshot
-import com.example.player.UpdateCheckResult
+import com.example.player.RecompDiagnostics
 import com.example.player.VisualizerFrame
 import com.example.ui.SelfTestState
 import com.example.ui.components.AudioWaveformVisualizer
 import com.example.ui.components.PrivacyPolicyDialog
-import com.example.ui.components.UpdateUrlConfigDialog
 import com.example.ui.components.appLogoDrawableRes
 import com.example.ui.components.formatFileSize
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -153,14 +145,14 @@ fun SettingsScreen(
     visualizerEnabled: Boolean,
     visualizerStyle: VisualizerStyle,
     visualizerSensitivity: Float,
-    visualizerFrame: VisualizerFrame,
+    visualizerFramesFlow: StateFlow<VisualizerFrame>,
+    isScreenOn: Boolean,
     isPlaying: Boolean,
     playbackPrefs: PlaybackPreferences,
     crossfadeStatus: String,
     canPostPromotedLiveUpdates: Boolean,
     hasVaultPin: Boolean,
     vaultBiometricEnabled: Boolean,
-    updateState: UpdateCheckResult,
     thumbnailCacheBytes: Long = 0L,
     bottomContentPadding: Dp,
     onSelectTheme: (ThemeMode) -> Unit,
@@ -175,15 +167,8 @@ fun SettingsScreen(
     onSelectDecoderMode: (DecoderMode) -> Unit,
     onSelectHudStyle: (HudStyle) -> Unit,
     onToggleShowHiddenFiles: (Boolean) -> Unit,
-    onOpenAllFilesAccess: () -> Unit = {},
-    onAddSafFolder: () -> Unit = {},
-    onRemoveSafFolder: (String) -> Unit = {},
-    onRescanLibrary: () -> Unit = {},
     onToggleBackgroundAudio: (Boolean) -> Unit = {},
     onToggleReplayGain: (Boolean) -> Unit = {},
-    onToggleAutoCheckUpdates: (Boolean) -> Unit,
-    onSaveUpdateUrl: (String) -> Unit,
-    onCheckForUpdates: (String?) -> Unit,
     onToggleVisualizer: (Boolean) -> Unit,
     onSelectVisualizerStyle: (VisualizerStyle) -> Unit,
     onVisualizerSensitivityChange: (Float) -> Unit,
@@ -207,7 +192,6 @@ fun SettingsScreen(
     onSetupVaultPin: () -> Unit,
     onToggleVaultBiometric: (Boolean) -> Unit,
     onClearVaultPin: () -> Unit,
-    onOpenFile: () -> Unit,
     onClearThumbnailCache: () -> Unit = {},
     onResetSettingsToDefaults: () -> Unit = {},
     safeModeEnabled: Boolean = false,
@@ -230,12 +214,12 @@ fun SettingsScreen(
     onOpenCarMode: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    RecompDiagnostics.record("SettingsScreen")
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedGroup by remember { mutableStateOf(SettingsGroup.ALL) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
-    var showUpdateUrlDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var showDiagnosticsDialog by remember { mutableStateOf(false) }
     var versionTapCount by remember { mutableIntStateOf(0) }
@@ -534,110 +518,25 @@ fun SettingsScreen(
         }
 
         // 3. LIBRARY & HIDDEN FILES
-        if (matches(SettingsGroup.LIBRARY, "library hidden files nomedia folder saf all files access manage storage rescan local file")) {
+        if (matches(SettingsGroup.LIBRARY, "library hidden files nomedia folders")) {
             item(key = "sec_library") {
                 SettingsSectionCard(
                     icon = Icons.Rounded.Visibility,
                     title = stringResource(R.string.settings_library),
-                    subtitle = "Hidden files, .nomedia folders, SAF directories & rescan",
+                    subtitle = "Hidden folders in the Folders tab",
                     testTag = "settings_general_card",
                 ) {
                     SettingsSwitchRow(
                         title = "Show hidden files & folders",
                         subtitle = if (playbackPrefs.showHiddenFiles) {
-                            "Includes dot-folders and .nomedia media via All Files Access or SAF."
+                            "Includes dot-folders and .nomedia folders in the Folders tab only."
                         } else {
-                            "Hides dot-files and .nomedia folders from the library."
+                            "Hidden folders are hidden from the app."
                         },
                         checked = playbackPrefs.showHiddenFiles,
                         onCheckedChange = onToggleShowHiddenFiles,
                         testTag = "switch_show_hidden_files",
                     )
-
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(
-                            onClick = onOpenAllFilesAccess,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("btn_all_files_access"),
-                        ) {
-                            Icon(Icons.Rounded.Security, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                if (diagnosticsSnapshot?.allFilesAccessGranted == true) "All Files OK" else "All Files Access",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = onAddSafFolder,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("btn_add_saf_folder"),
-                        ) {
-                            Icon(Icons.Rounded.CreateNewFolder, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Add Folder", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-
-                    if (playbackPrefs.safTreeUris.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
-                        Text("Added SAF Folders", style = MaterialTheme.typography.labelLarge)
-                        Spacer(Modifier.height(4.dp))
-                        playbackPrefs.safTreeUris.forEach { uriStr ->
-                            val label = runCatching {
-                                Uri.parse(uriStr).lastPathSegment?.substringAfter(':') ?: uriStr
-                            }.getOrDefault(uriStr)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(Icons.Rounded.FolderOpen, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                IconButton(onClick = { onRemoveSafFolder(uriStr) }) {
-                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove folder", modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        }
-                    }
-
-                    SettingsDivider()
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(
-                            onClick = onOpenFile,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp),
-                        ) {
-                            Icon(Icons.Rounded.FolderOpen, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Open File", maxLines = 1, softWrap = false)
-                        }
-                        Button(
-                            onClick = onRescanLibrary,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("btn_rescan_library"),
-                        ) {
-                            Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.action_rescan), maxLines = 1, softWrap = false)
-                        }
-                    }
                 }
             }
         }
@@ -938,12 +837,13 @@ fun SettingsScreen(
                     ) {
                         if (visualizerEnabled) {
                             AudioWaveformVisualizer(
-                                frame = visualizerFrame,
+                                framesFlow = visualizerFramesFlow,
                                 isPlaying = isPlaying,
                                 style = visualizerStyle,
                                 primaryColor = MaterialTheme.colorScheme.primary,
                                 secondaryColor = MaterialTheme.colorScheme.secondary,
                                 sensitivity = visualizerSensitivity,
+                                isScreenOn = isScreenOn,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else {
@@ -1146,43 +1046,25 @@ fun SettingsScreen(
             }
         }
 
-        // 11. ABOUT & UPDATES (Diagnostics hidden here behind 7 quick taps on app version!)
-        if (matches(SettingsGroup.SYSTEM, "about updates version feed privacy policy")) {
+        // 11. ABOUT (Diagnostics hidden here behind 7 quick taps on app version!)
+        if (matches(SettingsGroup.SYSTEM, "about version privacy policy veloplay")) {
             item(key = "sec_about") {
                 SettingsSectionCard(
-                    icon = Icons.Rounded.SystemUpdate,
+                    icon = Icons.Rounded.Info,
                     title = stringResource(R.string.settings_about),
-                    subtitle = "VeloPlay v${BuildConfig.VERSION_NAME} • Updates & Privacy Policy",
-                    testTag = "settings_updates_card",
+                    subtitle = "VeloPlay v${BuildConfig.VERSION_NAME} • Privacy Policy",
+                    testTag = "settings_about_card",
                 ) {
-                    SettingsSwitchRow(
-                        title = "Auto-check for updates",
-                        subtitle = if (playbackPrefs.updateManifestUrl.isBlank()) {
-                            "Set an HTTPS JSON feed URL to enable automatic checks"
-                        } else {
-                            "Checks automatically on launch"
-                        },
-                        checked = playbackPrefs.autoCheckUpdates,
-                        onCheckedChange = onToggleAutoCheckUpdates,
-                        testTag = "switch_auto_check_updates",
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    val statusText = when (updateState) {
-                        is UpdateCheckResult.Idle -> "Version ${BuildConfig.VERSION_NAME}"
-                        is UpdateCheckResult.NoUrlConfigured -> "No update feed URL configured yet."
-                        is UpdateCheckResult.Checking -> "Checking for updates…"
-                        is UpdateCheckResult.UpToDate -> "Up to date (${updateState.currentVersionName})."
-                        is UpdateCheckResult.UpdateAvailable -> "New version available: ${updateState.latestVersionName}!"
-                        is UpdateCheckResult.Error -> "Could not check for updates right now."
-                    }
                     Text(
-                        text = statusText,
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Version ${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = when (updateState) {
-                            is UpdateCheckResult.UpdateAvailable -> MaterialTheme.colorScheme.primary
-                            is UpdateCheckResult.Error -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
@@ -1218,25 +1100,6 @@ fun SettingsScreen(
                             Icon(Icons.Rounded.BugReport, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("Developer Diagnostics")
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = { onCheckForUpdates(null) },
-                            enabled = updateState !is UpdateCheckResult.Checking,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("btn_check_for_updates"),
-                        ) {
-                            Text("Check Now")
-                        }
-                        OutlinedButton(
-                            onClick = { showUpdateUrlDialog = true },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text("Feed URL")
                         }
                     }
                     SettingsDivider()
@@ -1285,19 +1148,6 @@ fun SettingsScreen(
         PrivacyPolicyDialog(onDismiss = { showPrivacyDialog = false })
     }
 
-    if (showUpdateUrlDialog) {
-        UpdateUrlConfigDialog(
-            currentUrl = playbackPrefs.updateManifestUrl,
-            onSave = onSaveUpdateUrl,
-            onSaveAndCheck = { url ->
-                showUpdateUrlDialog = false
-                onSaveUpdateUrl(url)
-                onCheckForUpdates(url)
-            },
-            onDismiss = { showUpdateUrlDialog = false },
-        )
-    }
-
     if (showResetDialog) {
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
@@ -1323,8 +1173,15 @@ fun SettingsScreen(
 
     if (showDiagnosticsDialog) {
         val diag = diagnosticsSnapshot
-        val anrText = remember(showDiagnosticsDialog) { DiagnosticsHelper.readLastAnrText(context) }
-        val crashText = remember(showDiagnosticsDialog) { DiagnosticsHelper.readLastCrashText(context) }
+        var anrText by remember(showDiagnosticsDialog) { mutableStateOf<String?>(null) }
+        var crashText by remember(showDiagnosticsDialog) { mutableStateOf<String?>(null) }
+        LaunchedEffect(showDiagnosticsDialog) {
+            val loaded = withContext(Dispatchers.IO) {
+                DiagnosticsHelper.readLastAnrText(context) to DiagnosticsHelper.readLastCrashText(context)
+            }
+            anrText = loaded.first
+            crashText = loaded.second
+        }
         AlertDialog(
             onDismissRequest = { showDiagnosticsDialog = false },
             icon = { Icon(Icons.Rounded.BugReport, contentDescription = null) },
@@ -1360,6 +1217,43 @@ fun SettingsScreen(
                             onCheckedChange = onToggleSlowMainThreadLog,
                             testTag = "switch_slow_main_thread_log",
                         )
+                    }
+                    if (com.example.BuildConfig.DEBUG) {
+                        item {
+                            var recompVersion by remember(showDiagnosticsDialog) { mutableIntStateOf(0) }
+                            val recompMap = remember(showDiagnosticsDialog, recompVersion) { RecompDiagnostics.snapshot() }
+                            Spacer(Modifier.height(6.dp))
+                            SettingsDivider()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "Recomposition Counters (Debug)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = {
+                                        RecompDiagnostics.reset()
+                                        recompVersion++
+                                    },
+                                    modifier = Modifier.testTag("btn_reset_recomp_counters"),
+                                ) {
+                                    Text("Reset", fontSize = 11.sp)
+                                }
+                            }
+                            recompMap.forEach { (screen, count) ->
+                                DiagnosticRow(screen, count.toString())
+                            }
+                            Text(
+                                text = "Compose metrics: run with compiler reports enabled to inspect skippability (*-composables.txt).",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     if (!diag?.lastPlaybackError.isNullOrBlank()) {
                         item {

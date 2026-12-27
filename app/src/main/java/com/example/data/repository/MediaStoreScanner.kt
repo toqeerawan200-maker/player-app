@@ -106,8 +106,12 @@ class MediaStoreScanner(private val context: Context) {
 
                         val duration = if (durCol >= 0) cursor.getLong(durCol).coerceAtLeast(0L) else 0L
                         val size = if (sizeCol >= 0) cursor.getLong(sizeCol).coerceAtLeast(0L) else 0L
+                        if (size <= 0L) return@runCatching null
                         val dateAdded = if (dateCol >= 0) cursor.getLong(dateCol) else 0L
                         val mime = if (mimeCol >= 0) cursor.getString(mimeCol) ?: "video/mp4" else "video/mp4"
+                        if (!mime.startsWith("video/", ignoreCase = true) && !mime.equals("application/octet-stream", ignoreCase = true)) {
+                            return@runCatching null
+                        }
                         val width = if (widthCol >= 0) cursor.getInt(widthCol).coerceAtLeast(0) else 0
                         val height = if (heightCol >= 0) cursor.getInt(heightCol).coerceAtLeast(0) else 0
 
@@ -248,8 +252,12 @@ class MediaStoreScanner(private val context: Context) {
 
                         val duration = if (durCol >= 0) cursor.getLong(durCol).coerceAtLeast(0L) else 0L
                         val size = if (sizeCol >= 0) cursor.getLong(sizeCol).coerceAtLeast(0L) else 0L
+                        if (size <= 0L) return@runCatching null
                         val dateAdded = if (dateCol >= 0) cursor.getLong(dateCol) else 0L
                         val mime = if (mimeCol >= 0) cursor.getString(mimeCol) ?: "audio/mpeg" else "audio/mpeg"
+                        if (!mime.startsWith("audio/", ignoreCase = true) && !mime.equals("application/octet-stream", ignoreCase = true)) {
+                            return@runCatching null
+                        }
 
                         MediaItemData(
                             id = id,
@@ -296,11 +304,12 @@ class MediaStoreScanner(private val context: Context) {
 
     fun groupByFolder(items: List<MediaItemData>, kind: MediaKind): List<MediaFolder> {
         return items
-            .groupBy { it.folderName }
-            .map { (name, list) ->
+            .groupBy { it.folderPath.trimEnd('/').ifBlank { it.folderName } }
+            .map { (normalizedPath, list) ->
+                val sample = list.firstOrNull()
                 MediaFolder(
-                    name = name,
-                    path = list.firstOrNull()?.folderPath ?: name,
+                    name = sample?.folderName ?: normalizedPath.substringAfterLast('/').ifBlank { normalizedPath },
+                    path = normalizedPath,
                     items = list,
                     kind = kind,
                     containsHidden = list.any { it.isHidden },

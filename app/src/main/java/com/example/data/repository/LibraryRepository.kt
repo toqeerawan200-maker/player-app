@@ -251,8 +251,6 @@ class LibraryRepository(
     suspend fun setDecoderMode(mode: DecoderMode) = settings.setDecoderMode(mode)
     suspend fun setHudStyle(style: HudStyle) = settings.setHudStyle(style)
     suspend fun setAppLogoOption(option: AppLogoOption) = settings.setAppLogoOption(option)
-    suspend fun setAutoCheckUpdates(enabled: Boolean) = settings.setAutoCheckUpdates(enabled)
-    suspend fun setUpdateManifestUrl(url: String) = settings.setUpdateManifestUrl(url)
     suspend fun setVaultBiometricEnabled(enabled: Boolean) = settings.setVaultBiometricEnabled(enabled)
     suspend fun setVaultPin(pin: String) = settings.setVaultPin(pin)
     suspend fun verifyVaultPin(pin: String): Boolean = settings.verifyVaultPin(pin)

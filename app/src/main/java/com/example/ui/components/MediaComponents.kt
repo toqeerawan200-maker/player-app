@@ -1,11 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -145,7 +139,7 @@ fun MediaThumbnail(
             .memoryCacheKey(cacheKey)
             .diskCacheKey(cacheKey)
             .placeholderMemoryCacheKey(cacheKey)
-            .crossfade(true)
+            .crossfade(false)
             .apply {
                 if (item.kind == MediaKind.VIDEO) {
                     videoFrameMillis(1500)
@@ -698,13 +692,34 @@ fun FolderRow(
             }
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = folder.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = folder.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (folder.containsHidden) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(6.dp),
+                        ) {
+                            Text(
+                                text = "hidden",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.height(2.dp))
                 val subtitle = buildString {
                     append("${folder.count} ${if (folder.kind == MediaKind.VIDEO) "video" else "track"}")
@@ -737,35 +752,22 @@ fun AnimatedWaveformBars(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
-    val transition = rememberInfiniteTransition(label = "waveform")
-    val bar1 by transition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = if (isPlaying) 1f else 0.35f,
-        animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
-        label = "b1",
-    )
-    val bar2 by transition.animateFloat(
-        initialValue = 0.9f,
-        targetValue = if (isPlaying) 0.3f else 0.55f,
-        animationSpec = infiniteRepeatable(tween(340, easing = LinearEasing), RepeatMode.Reverse),
-        label = "b2",
-    )
-    val bar3 by transition.animateFloat(
-        initialValue = 0.4f,
-        targetValue = if (isPlaying) 0.95f else 0.3f,
-        animationSpec = infiniteRepeatable(tween(490, easing = LinearEasing), RepeatMode.Reverse),
-        label = "b3",
-    )
+    // Static indicator inside list rows to avoid running infinite animations while scrolling
+    val barHeights = if (isPlaying) {
+        floatArrayOf(0.55f, 1.0f, 0.7f)
+    } else {
+        floatArrayOf(0.35f, 0.5f, 0.3f)
+    }
     Row(
         modifier = modifier.height(18.dp),
         horizontalArrangement = Arrangement.spacedBy(2.5.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        listOf(bar1, bar2, bar3).forEach { frac ->
+        for (i in barHeights.indices) {
             Box(
                 modifier = Modifier
                     .width(3.dp)
-                    .height((18f * frac).dp)
+                    .height((18f * barHeights[i]).dp)
                     .clip(CircleShape)
                     .background(color),
             )

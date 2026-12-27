@@ -49,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,9 +61,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.local.PlaybackProgressEntity
 import com.example.data.model.MediaItemData
 import com.example.data.model.SortOption
+import com.example.player.RecompDiagnostics
 import com.example.ui.LibraryUiState
 import com.example.ui.components.EmptyMediaState
 import com.example.ui.components.FolderRow
@@ -77,7 +78,6 @@ import com.example.ui.components.VideoListRow
 fun VideosScreen(
     libraryState: LibraryUiState,
     favoriteUris: Set<String>,
-    progressMap: Map<String, PlaybackProgressEntity>,
     bottomContentPadding: androidx.compose.ui.unit.Dp,
     onRequestPermission: () -> Unit,
     onOpenFile: () -> Unit,
@@ -100,17 +100,20 @@ fun VideosScreen(
     onTurnSafeModeFeaturesBackOn: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    RecompDiagnostics.record("VideosScreen")
     var showFolders by rememberSaveable { mutableStateOf(false) }
-    var activeFolderName by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeFolderPath by rememberSaveable { mutableStateOf<String?>(null) }
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var showSortSheet by rememberSaveable { mutableStateOf(false) }
     var showStreamDialog by rememberSaveable { mutableStateOf(false) }
 
-    if (activeFolderName != null) {
-        BackHandler { activeFolderName = null }
+    if (activeFolderPath != null) {
+        BackHandler { activeFolderPath = null }
     }
 
-    val activeFolder = libraryState.videoFolders.firstOrNull { it.name == activeFolderName }
+    val activeFolder = remember(libraryState.videoFolders, activeFolderPath) {
+        libraryState.videoFolders.firstOrNull { it.path == activeFolderPath }
+    }
     val displayedVideos = activeFolder?.items ?: libraryState.videos
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -122,7 +125,7 @@ fun VideosScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (activeFolder != null) {
-                IconButton(onClick = { activeFolderName = null }) {
+                IconButton(onClick = { activeFolderPath = null }) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = stringResource(R.string.cd_back),
@@ -158,7 +161,7 @@ fun VideosScreen(
                         color = MaterialTheme.colorScheme.primary,
                     )
                     Text(
-                        text = "${libraryState.videos.size} video${if (libraryState.videos.size != 1) "s" else ""} • ${libraryState.videoFolders.size} folder${if (libraryState.videoFolders.size != 1) "s" else ""}",
+                        text = "${libraryState.videos.size} video${if (libraryState.videos.size != 1) "s" else ""} • ${libraryState.normalVideoFolderCount} folder${if (libraryState.normalVideoFolderCount != 1) "s" else ""}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary,
                     )
@@ -361,12 +364,44 @@ fun VideosScreen(
                 }
             }
 
+            showFolders && activeFolder == null -> {
+                if (libraryState.videoFolders.isEmpty()) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = bottomContentPadding),
+                    ) {
+                        item(key = "videos_empty_folders", contentType = "empty_state") {
+                            EmptyMediaState(
+                                title = stringResource(R.string.empty_videos_title),
+                                subtitle = stringResource(R.string.empty_videos_subtitle),
+                                primaryLabel = "Open Video",
+                                onPrimaryClick = onOpenFile,
+                                secondaryLabel = "Stream URL",
+                                onSecondaryClick = { showStreamDialog = true },
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 6.dp, bottom = bottomContentPadding),
+                    ) {
+                        items(libraryState.videoFolders, key = { it.path }, contentType = { "video_folder" }) { folder ->
+                            FolderRow(
+                                folder = folder,
+                                onClick = { activeFolderPath = folder.path },
+                            )
+                        }
+                    }
+                }
+            }
+
             displayedVideos.isEmpty() -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = bottomContentPadding),
                 ) {
-                    item {
+                    item(key = "videos_empty_list", contentType = "empty_state") {
                         EmptyMediaState(
                             title = stringResource(R.string.empty_videos_title),
                             subtitle = stringResource(R.string.empty_videos_subtitle),
@@ -374,20 +409,6 @@ fun VideosScreen(
                             onPrimaryClick = onOpenFile,
                             secondaryLabel = "Stream URL",
                             onSecondaryClick = { showStreamDialog = true },
-                        )
-                    }
-                }
-            }
-
-            showFolders && activeFolder == null -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 6.dp, bottom = bottomContentPadding),
-                ) {
-                    items(libraryState.videoFolders, key = { it.name }, contentType = { "video_folder" }) { folder ->
-                        FolderRow(
-                            folder = folder,
-                            onClick = { activeFolderName = folder.name },
                         )
                     }
                 }
@@ -407,13 +428,9 @@ fun VideosScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     itemsIndexed(displayedVideos, key = { _, item -> item.uri }, contentType = { _, _ -> "video_grid_item" }) { idx, item ->
-                        val prog = progressMap[item.uri]
-                        val frac = if (prog != null && prog.durationMs > 0L) {
-                            (prog.positionMs.toFloat() / prog.durationMs.toFloat()).coerceIn(0f, 1f)
-                        } else 0f
                         VideoGridCard(
                             item = item,
-                            progressFraction = frac,
+                            progressFraction = libraryState.videoProgressFractions[item.uri] ?: 0f,
                             onPlay = { onPlayQueue(displayedVideos, idx, true) },
                         )
                     }
@@ -429,22 +446,18 @@ fun VideosScreen(
                         item(key = "continue_watching_section", contentType = "continue_watching_header") {
                             ContinueWatchingStrip(
                                 items = libraryState.continueWatching,
-                                progressMap = progressMap,
-                                onPlay = { item ->
-                                    onPlayQueue(libraryState.continueWatching, libraryState.continueWatching.indexOf(item).coerceAtLeast(0), true)
+                                progressFractions = libraryState.videoProgressFractions,
+                                onPlay = { idx ->
+                                    onPlayQueue(libraryState.continueWatching, idx, true)
                                 },
                             )
                         }
                     }
                     itemsIndexed(displayedVideos, key = { _, item -> item.uri }, contentType = { _, _ -> "video_list_item" }) { idx, item ->
-                        val prog = progressMap[item.uri]
-                        val frac = if (prog != null && prog.durationMs > 0L) {
-                            (prog.positionMs.toFloat() / prog.durationMs.toFloat()).coerceIn(0f, 1f)
-                        } else 0f
                         VideoListRow(
                             item = item,
                             isFavorite = favoriteUris.contains(item.uri),
-                            progressFraction = frac,
+                            progressFraction = libraryState.videoProgressFractions[item.uri] ?: 0f,
                             onPlay = { onPlayQueue(displayedVideos, idx, true) },
                             onPlayAsAudio = { onPlayQueue(displayedVideos, idx, false) },
                             onToggleFavorite = { onToggleFavorite(item) },
@@ -531,8 +544,8 @@ fun SegmentedPillPair(
 @Composable
 private fun ContinueWatchingStrip(
     items: List<MediaItemData>,
-    progressMap: Map<String, PlaybackProgressEntity>,
-    onPlay: (MediaItemData) -> Unit,
+    progressFractions: Map<String, Float>,
+    onPlay: (Int) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -549,13 +562,10 @@ private fun ContinueWatchingStrip(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(items, key = { "cw_${it.uri}" }, contentType = { "continue_watching" }) { item ->
-                val prog = progressMap[item.uri]
-                val frac = if (prog != null && prog.durationMs > 0L) {
-                    (prog.positionMs.toFloat() / prog.durationMs.toFloat()).coerceIn(0f, 1f)
-                } else 0f
+            itemsIndexed(items, key = { _, item -> "cw_${item.uri}" }, contentType = { _, _ -> "continue_watching" }) { idx, item ->
+                val frac = progressFractions[item.uri] ?: 0f
                 Surface(
-                    onClick = { onPlay(item) },
+                    onClick = { onPlay(idx) },
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier.width(156.dp),

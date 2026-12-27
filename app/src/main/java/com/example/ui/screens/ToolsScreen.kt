@@ -37,13 +37,14 @@ import com.example.data.model.MediaItemData
 import com.example.data.model.ReverbPreset
 import com.example.data.model.VisualizerStyle
 import com.example.player.AudioConversionResult
-import com.example.player.PlaybackUiState
+import com.example.player.RecompDiagnostics
 import com.example.player.VisualizerFrame
 import com.example.ui.ConversionUiState
 import com.example.ui.components.AudioWaveformVisualizer
 import com.example.ui.components.HighEqualizerCard
 import com.example.ui.components.VideoToAudioConverterCard
 import com.example.ui.components.VolumeBoostCard
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Focused Studio DSP & Equalizer hub.
@@ -53,15 +54,25 @@ import com.example.ui.components.VolumeBoostCard
 @Composable
 fun ToolsScreen(
     eqState: EqualizerUiState,
-    playbackState: PlaybackUiState,
+    isPlaying: Boolean,
+    isMuted: Boolean,
+    skipSilence: Boolean,
+    pitch: Float,
+    sleepTimerRemainingSec: Int,
+    sleepAtEndOfTrack: Boolean,
     videos: List<MediaItemData>,
     conversionState: ConversionUiState,
     visualizerEnabled: Boolean,
     visualizerStyle: VisualizerStyle,
     visualizerSensitivity: Float,
-    visualizerFrame: VisualizerFrame,
+    visualizerFramesFlow: StateFlow<VisualizerFrame>,
+    isScreenOn: Boolean,
     bottomContentPadding: Dp,
     onBoostChange: (Int) -> Unit,
+    onBoostDrag: ((Int) -> Unit)? = null,
+    onBoostCommit: ((Int) -> Unit)? = null,
+    onEqDrag: ((EqualizerUiState) -> Unit)? = null,
+    onEqCommit: ((EqualizerUiState) -> Unit)? = null,
     onToggleMute: () -> Unit,
     onToggleEq: (Boolean) -> Unit,
     onSelectPreset: (EqualizerPreset) -> Unit,
@@ -85,6 +96,7 @@ fun ToolsScreen(
     onPersistEqNow: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    RecompDiagnostics.record("ToolsScreen")
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -141,19 +153,20 @@ fun ToolsScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                if (playbackState.isPlaying) "ACTIVE" else "IDLE",
+                                if (isPlaying) "ACTIVE" else "IDLE",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (playbackState.isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         Spacer(Modifier.height(10.dp))
                         AudioWaveformVisualizer(
-                            frame = visualizerFrame,
-                            isPlaying = playbackState.isPlaying,
+                            framesFlow = visualizerFramesFlow,
+                            isPlaying = isPlaying,
                             style = if (visualizerStyle == VisualizerStyle.RADIAL) VisualizerStyle.BARS else visualizerStyle,
                             primaryColor = MaterialTheme.colorScheme.primary,
                             secondaryColor = MaterialTheme.colorScheme.secondary,
                             sensitivity = visualizerSensitivity,
+                            isScreenOn = isScreenOn,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(68.dp),
@@ -167,10 +180,12 @@ fun ToolsScreen(
         item {
             VolumeBoostCard(
                 boostPercent = eqState.volumeBoostPercent,
-                isMuted = playbackState.isMuted,
+                isMuted = isMuted,
                 onBoostChange = onBoostChange,
                 onToggleMute = onToggleMute,
                 onPersistEqNow = onPersistEqNow,
+                onBoostDrag = onBoostDrag,
+                onBoostCommit = onBoostCommit,
             )
         }
 
@@ -178,8 +193,8 @@ fun ToolsScreen(
         item {
             HighEqualizerCard(
                 eqState = eqState,
-                skipSilence = playbackState.skipSilence,
-                pitch = playbackState.pitch,
+                skipSilence = skipSilence,
+                pitch = pitch,
                 onToggleEq = onToggleEq,
                 onSelectPreset = onSelectPreset,
                 onUpdateBand = onUpdateBand,
@@ -193,6 +208,8 @@ fun ToolsScreen(
                 onPitchChange = onPitchChange,
                 onResetEq = onResetEq,
                 onPersistEqNow = onPersistEqNow,
+                onEqDrag = onEqDrag,
+                onEqCommit = onEqCommit,
             )
         }
 
@@ -237,18 +254,18 @@ fun ToolsScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Sleep Timer", style = MaterialTheme.typography.titleMedium)
                         val status = when {
-                            playbackState.sleepTimerRemainingSec > 0 -> {
-                                val m = playbackState.sleepTimerRemainingSec / 60
-                                val s = playbackState.sleepTimerRemainingSec % 60
+                            sleepTimerRemainingSec > 0 -> {
+                                val m = sleepTimerRemainingSec / 60
+                                val s = sleepTimerRemainingSec % 60
                                 "Active • %02d:%02d remaining".format(m, s)
                             }
-                            playbackState.sleepAtEndOfTrack -> "Active • End of current track"
+                            sleepAtEndOfTrack -> "Active • End of current track"
                             else -> "Auto-pause playback after a set duration"
                         }
                         Text(
                             text = status,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (playbackState.sleepTimerRemainingSec > 0 || playbackState.sleepAtEndOfTrack) {
+                            color = if (sleepTimerRemainingSec > 0 || sleepAtEndOfTrack) {
                                 MaterialTheme.colorScheme.secondary
                             } else MaterialTheme.colorScheme.onSurfaceVariant,
                         )

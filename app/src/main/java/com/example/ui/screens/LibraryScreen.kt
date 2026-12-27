@@ -41,11 +41,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -100,7 +101,8 @@ fun LibraryScreen(
 
     if (selectedPlaylist != null) {
         BackHandler { selectedPlaylistId = null }
-        val items by observePlaylistItems(selectedPlaylist.id).collectAsState(initial = emptyList())
+        val playlistItemsFlow = remember(selectedPlaylist.id) { observePlaylistItems(selectedPlaylist.id) }
+        val items by playlistItemsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
         Column(modifier = modifier.fillMaxSize()) {
             Row(
@@ -151,7 +153,7 @@ fun LibraryScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = bottomContentPadding),
                 ) {
-                    itemsIndexed(items, key = { _, it -> it.uri }) { idx, item ->
+                    itemsIndexed(items, key = { _, it -> it.uri }, contentType = { _, _ -> "playlist_item" }) { idx, item ->
                         SavedItemRow(
                             item = item,
                             onPlay = { onPlayQueue(items, idx) },
@@ -241,7 +243,7 @@ fun LibraryScreen(
                             )
                         }
                     } else {
-                        items(playlists, key = { it.id }) { pl ->
+                        items(playlists, key = { it.id }, contentType = { "playlist_summary" }) { pl ->
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -336,7 +338,7 @@ fun LibraryScreen(
                                 }
                             }
                         }
-                        itemsIndexed(favorites, key = { _, it -> it.uri }) { idx, item ->
+                        itemsIndexed(favorites, key = { _, it -> it.uri }, contentType = { _, _ -> "favorite_item" }) { idx, item ->
                             SavedItemRow(
                                 item = item,
                                 onPlay = { onPlayQueue(favorites, idx) },
@@ -403,7 +405,7 @@ fun LibraryScreen(
                             )
                         }
                     } else {
-                        itemsIndexed(lockedMedia, key = { _, it -> it.uri }) { idx, item ->
+                        itemsIndexed(lockedMedia, key = { _, it -> it.uri }, contentType = { _, _ -> "vault_item" }) { idx, item ->
                             SavedItemRow(
                                 item = item,
                                 removeIcon = Icons.Rounded.LockOpen,

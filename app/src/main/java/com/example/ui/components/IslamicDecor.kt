@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -51,7 +53,7 @@ fun appLogoDrawableRes(@Suppress("UNUSED_PARAMETER") option: AppLogoOption = App
 
 /**
  * Subtle geometric Islamic 8-point star (Khatam / Mashrabiya) lattice pattern
- * drawn on Canvas at zero bitmap cost.
+ * drawn on Canvas at zero bitmap cost with a cached reusable [Path].
  */
 @Composable
 fun IslamicPatternOverlay(
@@ -60,46 +62,53 @@ fun IslamicPatternOverlay(
     spacingDp: Float = 72f,
     modifier: Modifier = Modifier,
 ) {
-    Canvas(modifier = modifier.fillMaxSize()) {
-        val step = spacingDp.dp.toPx()
-        val radius = step * 0.34f
-        val stroke = Stroke(width = 1.dp.toPx())
-        val drawColor = color.copy(alpha = alpha)
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val step = spacingDp.dp.toPx()
+                val radius = step * 0.34f
+                val innerRadius = radius * 0.48f
+                val stroke = Stroke(width = 1.dp.toPx())
+                val drawColor = color.copy(alpha = alpha)
+                val innerColor = drawColor.copy(alpha = drawColor.alpha * 0.72f)
+                val starPath = Path().apply {
+                    val points = 16
+                    for (i in 0 until points) {
+                        val r = if (i % 2 == 0) radius else innerRadius
+                        val angle = (i * 2.0 * PI / points) - PI / 2.0
+                        val px = (r * cos(angle)).toFloat()
+                        val py = (r * sin(angle)).toFloat()
+                        if (i == 0) moveTo(px, py) else lineTo(px, py)
+                    }
+                    close()
+                }
+                val innerCircleRadius = innerRadius * 0.45f
 
-        var y = 0f
-        var row = 0
-        while (y < size.height + step) {
-            val offsetX = if (row % 2 == 1) step / 2f else 0f
-            var x = -offsetX
-            while (x < size.width + step) {
-                drawEightPointStar(Offset(x, y), radius, drawColor, stroke)
-                x += step
-            }
-            y += step * 0.85f
-            row++
-        }
-    }
-}
-
-private fun DrawScope.drawEightPointStar(
-    center: Offset,
-    radius: Float,
-    color: Color,
-    stroke: Stroke,
-) {
-    val path = Path()
-    val innerRadius = radius * 0.48f
-    val points = 16
-    for (i in 0 until points) {
-        val r = if (i % 2 == 0) radius else innerRadius
-        val angle = (i * 2.0 * PI / points) - PI / 2.0
-        val px = center.x + (r * cos(angle)).toFloat()
-        val py = center.y + (r * sin(angle)).toFloat()
-        if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-    }
-    path.close()
-    drawPath(path, color = color, style = stroke)
-    drawCircle(color = color.copy(alpha = color.alpha * 0.72f), radius = innerRadius * 0.45f, center = center, style = stroke)
+                onDrawBehind {
+                    var y = 0f
+                    var row = 0
+                    while (y < size.height + step) {
+                        val offsetX = if (row % 2 == 1) step / 2f else 0f
+                        var x = -offsetX
+                        while (x < size.width + step) {
+                            translate(left = x, top = y) {
+                                drawPath(starPath, color = drawColor, style = stroke)
+                                drawCircle(
+                                    color = innerColor,
+                                    radius = innerCircleRadius,
+                                    center = Offset.Zero,
+                                    style = stroke,
+                                )
+                            }
+                            x += step
+                        }
+                        y += step * 0.85f
+                        row++
+                    }
+                }
+            },
+    )
 }
 
 /**

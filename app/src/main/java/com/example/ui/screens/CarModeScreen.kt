@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,9 +44,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.player.PlaybackPositionState
 import com.example.player.PlaybackUiState
 import com.example.ui.components.formatDuration
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * High-contrast, large-target Car Mode interface (64dp+ controls) for safe glances and taps.
@@ -53,7 +56,7 @@ import com.example.ui.components.formatDuration
 @Composable
 fun CarModeScreen(
     playbackState: PlaybackUiState,
-    positionState: PlaybackPositionState,
+    positionStateFlow: StateFlow<PlaybackPositionState>,
     onTogglePlayPause: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -65,9 +68,6 @@ fun CarModeScreen(
     BackHandler(onBack = onClose)
 
     val item = playbackState.currentItem
-    val progress = if (positionState.durationMs > 0L) {
-        (positionState.positionMs.toFloat() / positionState.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
 
     Box(
         modifier = modifier
@@ -149,29 +149,7 @@ fun CarModeScreen(
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(24.dp))
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(10.dp)
-                        .clip(CircleShape),
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = formatDuration(positionState.positionMs),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = formatDuration(positionState.durationMs),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                CarModeProgressLeaf(positionStateFlow = positionStateFlow)
             }
 
             // Huge transport controls
@@ -241,5 +219,34 @@ fun CarModeScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CarModeProgressLeaf(positionStateFlow: StateFlow<PlaybackPositionState>) {
+    val positionState by positionStateFlow.collectAsStateWithLifecycle()
+    val progress = positionState.progressFraction
+    LinearProgressIndicator(
+        progress = { progress },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(10.dp)
+            .clip(CircleShape),
+    )
+    Spacer(Modifier.height(10.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = formatDuration(positionState.positionMs),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = formatDuration(positionState.durationMs),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

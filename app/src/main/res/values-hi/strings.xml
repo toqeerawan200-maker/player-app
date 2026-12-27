@@ -76,6 +76,4 @@
     <string name="cd_thumbnail">मीडिया थंबनेल</string>
     <string name="cd_album_art">एल्बम कवर</string>
     <string name="cd_empty_illustration">खाली लाइब्रेरी</string>
-    <string name="cd_frame_step_back">पिछला फ़्रेम</string>
-    <string name="cd_frame_step_forward">अगला फ़्रेम</string>
 </resources>

@@ -150,15 +150,16 @@ import com.example.data.model.HdrMode
 import com.example.data.model.HudStyle
 import com.example.data.model.SubtitleTrackInfo
 import com.example.data.model.VideoFilterSettings
-import com.example.data.model.VisualizerStyle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.player.PlaybackPositionState
 import com.example.player.PlaybackUiState
-import com.example.player.VisualizerFrame
-import com.example.ui.components.AudioWaveformVisualizer
+import com.example.player.RecompDiagnostics
 import com.example.ui.components.PlayerGestureLayer
 import com.example.ui.components.SpeedOverlayPill
 import com.example.ui.components.formatDuration
 import com.example.ui.components.formatSpeedLabel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -174,21 +175,17 @@ private enum class GestureHudType {
 fun VideoPlayerScreen(
     player: Player?,
     playbackState: PlaybackUiState,
+    positionStateFlow: StateFlow<PlaybackPositionState>,
     volumeBoostPercent: Int,
     doubleTapSeekSec: Int,
     longPressSpeed: Float,
     useTextureView: Boolean,
-    visualizerEnabled: Boolean,
-    visualizerStyle: VisualizerStyle,
-    visualizerSensitivity: Float,
-    visualizerFrame: VisualizerFrame,
     showClockInFullscreen: Boolean,
     hudStyle: HudStyle,
     decoderMode: DecoderMode,
     hdrMode: HdrMode = HdrMode.AUTO,
     inPipMode: Boolean,
     onCycleDecoderMode: () -> Unit,
-    onStepFrame: (Boolean) -> Unit = {},
     onShowMediaInfo: () -> Unit = {},
     onBack: () -> Unit,
     onPlayAsAudio: () -> Unit,
@@ -221,6 +218,7 @@ fun VideoPlayerScreen(
     onScreenshotResult: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    RecompDiagnostics.record("VideoPlayerScreen")
     val context = LocalContext.current
     val activity = context as? Activity
     val view = LocalView.current
@@ -245,8 +243,6 @@ fun VideoPlayerScreen(
     var hudVolumePercent by remember { mutableStateOf(100) }
     var seekPreviewMs by remember { mutableLongStateOf(0L) }
     var seekDeltaMs by remember { mutableLongStateOf(0L) }
-    var sliderDragging by remember { mutableStateOf(false) }
-    var sliderValue by remember { mutableFloatStateOf(0f) }
     var activeHoldSpeed by remember { mutableFloatStateOf(2.0f) }
     var clockText by remember { mutableStateOf("") }
 
@@ -449,7 +445,7 @@ fun VideoPlayerScreen(
                 audioManager = audioManager,
                 maxVolume = maxVolume,
                 durationMs = playbackState.durationMs,
-                positionMs = playbackState.positionMs,
+                positionProvider = { positionStateFlow.value.positionMs },
                 playbackSpeed = playbackState.playbackSpeed,
                 longPressSpeed = longPressSpeed,
                 doubleTapSeekSec = doubleTapSeekSec,
@@ -1044,52 +1040,6 @@ fun VideoPlayerScreen(
                     }
                 }
 
-                // Frame-step controls when paused
-                if (!playbackState.isPlaying) {
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(top = 132.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Surface(
-                            onClick = { onStepFrame(false) },
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.62f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("video_frame_step_back_btn"),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Rounded.KeyboardArrowLeft,
-                                    contentDescription = stringResource(R.string.cd_frame_step_back),
-                                    tint = Color.White,
-                                )
-                            }
-                        }
-                        Surface(
-                            onClick = { onStepFrame(true) },
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.62f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("video_frame_step_forward_btn"),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Rounded.KeyboardArrowRight,
-                                    contentDescription = stringResource(R.string.cd_frame_step_forward),
-                                    tint = Color.White,
-                                )
-                            }
-                        }
-                    }
-                }
-
                 // Bottom Bar: Scrubber + Pro Action Row with smooth fade + upward scale anchor
                 Column(
                     modifier = Modifier
@@ -1114,49 +1064,11 @@ fun VideoPlayerScreen(
                         .navigationBarsPadding()
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                 ) {
-                    if (visualizerEnabled) {
-                        AudioWaveformVisualizer(
-                            frame = visualizerFrame,
-                            isPlaying = playbackState.isPlaying,
-                            style = if (visualizerStyle == VisualizerStyle.RADIAL) VisualizerStyle.MIRROR_WAVE else visualizerStyle,
-                            primaryColor = MaterialTheme.colorScheme.primary,
-                            secondaryColor = MaterialTheme.colorScheme.secondary,
-                            sensitivity = visualizerSensitivity,
-                            barCount = 32,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(30.dp)
-                                .padding(horizontal = 8.dp)
-                                .testTag("video_waveform_visualizer"),
-                        )
-                        Spacer(Modifier.height(4.dp))
-                    }
-                    val maxDur = playbackState.durationMs.coerceAtLeast(1L).toFloat()
-                    val displayPos = if (sliderDragging) sliderValue.toLong() else playbackState.positionMs
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(formatDuration(displayPos), style = MaterialTheme.typography.labelMedium, color = Color.White)
-                        Slider(
-                            value = displayPos.toFloat().coerceIn(0f, maxDur),
-                            onValueChange = {
-                                sliderDragging = true
-                                sliderValue = it
-                            },
-                            onValueChangeFinished = {
-                                sliderDragging = false
-                                onSeekTo(sliderValue.toLong())
-                            },
-                            valueRange = 0f..maxDur,
-                            colors = SliderDefaults.colors(
-                                thumbColor = MaterialTheme.colorScheme.primary,
-                                activeTrackColor = MaterialTheme.colorScheme.primary,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.3f),
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 8.dp),
-                        )
-                        Text(formatDuration(playbackState.durationMs), style = MaterialTheme.typography.labelMedium, color = Color.White)
-                    }
+                    VideoScrubberLeaf(
+                        positionStateFlow = positionStateFlow,
+                        fallbackDurationMs = playbackState.durationMs,
+                        onSeekTo = onSeekTo,
+                    )
 
                     Row(
                         modifier = Modifier
@@ -1940,3 +1852,85 @@ private fun SubtitleControlSheet(
         }
     }
 }
+
+@Composable
+private fun VideoScrubberLeaf(
+    positionStateFlow: StateFlow<PlaybackPositionState>,
+    fallbackDurationMs: Long,
+    onSeekTo: (Long) -> Unit,
+) {
+    val posState by positionStateFlow.collectAsStateWithLifecycle()
+    val effectiveDuration = if (posState.durationMs > 0L) posState.durationMs else fallbackDurationMs
+    var isDragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+
+    val displayFraction = if (isDragging) {
+        dragFraction
+    } else if (effectiveDuration > 0L) {
+        (posState.positionMs.toFloat() / effectiveDuration.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val displayPosMs = if (isDragging) {
+        (dragFraction * effectiveDuration).toLong()
+    } else {
+        posState.positionMs
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = formatDuration(displayPosMs),
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White,
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (effectiveDuration > 0L && posState.bufferedFraction > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .padding(horizontal = 6.dp)
+                        .graphicsLayer {
+                            scaleX = posState.bufferedFraction.coerceIn(0f, 1f)
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                        }
+                        .background(Color.White.copy(alpha = 0.3f), RoundedCornerShape(2.dp)),
+                )
+            }
+            Slider(
+                value = displayFraction,
+                onValueChange = { frac ->
+                    isDragging = true
+                    dragFraction = frac
+                },
+                onValueChangeFinished = {
+                    val target = (dragFraction * effectiveDuration).toLong()
+                    isDragging = false
+                    onSeekTo(target)
+                },
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("video_seek_slider"),
+            )
+        }
+        Text(
+            text = formatDuration(effectiveDuration),
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.85f),
+        )
+    }
+}
+
