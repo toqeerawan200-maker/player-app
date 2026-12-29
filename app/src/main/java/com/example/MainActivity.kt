@@ -43,15 +43,16 @@ class MainActivity : FragmentActivity() {
         handleIncomingMediaIntent(intent)
 
         setContent {
-            val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
             val prefs by viewModel.playbackPreferences.collectAsStateWithLifecycle()
+            val activeThemeId = runCatching {
+                com.example.ui.theme.AppThemeId.valueOf(prefs.appThemeId)
+            }.getOrDefault(com.example.ui.theme.AppThemeId.MADINAH_EMERALD)
             androidx.compose.runtime.LaunchedEffect(prefs.appLanguage) {
                 com.example.player.LocaleHelper.applySystemLocaleIfSupported(applicationContext, prefs.appLanguage)
             }
             VeloPlayTheme(
-                themeMode = themeMode,
-                accentColor = prefs.accentColor,
-                dynamicColorEnabled = prefs.dynamicColorEnabled,
+                appThemeId = activeThemeId,
+                followSystemLightDark = prefs.themeFollowSystemLightDark,
                 fontSizeScale = prefs.fontSizeScale,
                 boldTextEnabled = prefs.boldTextEnabled,
                 appLanguage = prefs.appLanguage,
@@ -144,9 +145,9 @@ class MainActivity : FragmentActivity() {
 
     private fun handleIncomingMediaIntent(intent: Intent?) {
         runCatching {
-            if (intent?.getBooleanExtra(com.example.player.LivePillNotificationManager.EXTRA_OPEN_NOW_PLAYING, false) == true) {
+            if (intent?.getBooleanExtra(com.example.player.PlaybackService.EXTRA_OPEN_NOW_PLAYING, false) == true) {
                 viewModel.playerController.openActiveNowPlaying()
-                intent.removeExtra(com.example.player.LivePillNotificationManager.EXTRA_OPEN_NOW_PLAYING)
+                intent.removeExtra(com.example.player.PlaybackService.EXTRA_OPEN_NOW_PLAYING)
             }
             if (intent?.action == Intent.ACTION_VIEW) {
                 intent.data?.let { uri ->

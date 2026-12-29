@@ -75,6 +75,9 @@ import com.example.data.model.MediaFolder
 import com.example.data.model.MediaItemData
 import com.example.data.model.MediaKind
 import com.example.data.repository.AudioArtworkRequest
+import com.example.ui.theme.ListItemStyle
+import com.example.ui.theme.LocalAppTheme
+import com.example.ui.theme.themedCardBorder
 import java.util.Locale
 
 fun formatDuration(ms: Long): String {
@@ -304,26 +307,33 @@ fun VideoListRow(
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val theme = LocalAppTheme.current
+    val isDividerList = theme.listItemStyle == ListItemStyle.DIVIDER_LIST
+    val isCompact = theme.listItemStyle == ListItemStyle.COMPACT
+    val cardShape = if (isDividerList) RoundedCornerShape(0.dp) else RoundedCornerShape(theme.shapes.cardCornerDp)
 
+    Column(modifier = modifier.fillMaxWidth()) {
     Surface(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .padding(
+                horizontal = if (isDividerList) 0.dp else 12.dp,
+                vertical = if (isDividerList) 0.dp else theme.shapes.listVerticalGapDp / 2,
+            )
+            .clip(cardShape)
             .clickable(onClick = onPlay),
-        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.86f),
-        shape = RoundedCornerShape(18.dp),
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            if (isFavorite) MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-        ),
-        shadowElevation = 2.dp,
+        color = if (isDividerList) Color.Transparent else theme.cardColor.copy(alpha = 0.90f),
+        shape = cardShape,
+        border = if (isDividerList) null else themedCardBorder(theme, highlighted = isFavorite),
+        shadowElevation = if (isDividerList) 0.dp else theme.shapes.cardElevationDp,
     ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(
+                horizontal = if (isDividerList) 16.dp else 10.dp,
+                vertical = if (isCompact) 6.dp else 9.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MediaThumbnail(
@@ -455,6 +465,14 @@ fun VideoListRow(
         }
     }
     }
+    if (isDividerList) {
+        androidx.compose.material3.HorizontalDivider(
+            thickness = 0.6.dp,
+            color = theme.cardBorderColor.copy(alpha = 0.45f),
+            modifier = Modifier.padding(start = 148.dp, end = 16.dp),
+        )
+    }
+    }
 }
 
 @Composable
@@ -464,24 +482,18 @@ fun VideoGridCard(
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val theme = LocalAppTheme.current
+    val cardShape = RoundedCornerShape(theme.shapes.cardCornerDp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(cardShape)
             .clickable(onClick = onPlay),
-        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f),
-        shape = RoundedCornerShape(18.dp),
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            Brush.linearGradient(
-                listOf(
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.58f),
-                ),
-            ),
-        ),
-        tonalElevation = 4.dp,
-        shadowElevation = 4.dp,
+        color = theme.cardColor.copy(alpha = 0.92f),
+        shape = cardShape,
+        border = themedCardBorder(theme),
+        tonalElevation = theme.shapes.cardElevationDp,
+        shadowElevation = theme.shapes.cardElevationDp,
     ) {
         Column {
             MediaThumbnail(
@@ -528,29 +540,37 @@ fun AudioTrackRow(
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val theme = LocalAppTheme.current
+    val isDividerList = theme.listItemStyle == ListItemStyle.DIVIDER_LIST
+    val isCompact = theme.listItemStyle == ListItemStyle.COMPACT
+    val cardShape = if (isDividerList) RoundedCornerShape(0.dp) else RoundedCornerShape(theme.shapes.cardCornerDp)
 
+    Column(modifier = modifier.fillMaxWidth()) {
     Surface(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 3.5.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .padding(
+                horizontal = if (isDividerList) 0.dp else 12.dp,
+                vertical = if (isDividerList) 0.dp else theme.shapes.listVerticalGapDp / 2,
+            )
+            .clip(cardShape)
             .clickable(onClick = onPlay),
-        color = if (isCurrent) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.80f)
+        color = when {
+            isCurrent -> theme.colors.primaryContainer.copy(alpha = 0.44f)
+            isDividerList -> Color.Transparent
+            else -> theme.cardColor.copy(alpha = 0.86f)
         },
-        shape = RoundedCornerShape(16.dp),
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.58f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f),
-        ),
+        shape = cardShape,
+        border = if (isDividerList && !isCurrent) null else themedCardBorder(theme, highlighted = isCurrent),
+        shadowElevation = if (isDividerList) 0.dp else theme.shapes.cardElevationDp,
     ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(
+                horizontal = if (isDividerList) 16.dp else 12.dp,
+                vertical = if (isCompact) 7.dp else 10.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(modifier = Modifier.size(52.dp)) {
@@ -642,6 +662,14 @@ fun AudioTrackRow(
         }
     }
     }
+    if (isDividerList) {
+        androidx.compose.material3.HorizontalDivider(
+            thickness = 0.6.dp,
+            color = theme.cardBorderColor.copy(alpha = 0.45f),
+            modifier = Modifier.padding(start = 78.dp, end = 16.dp),
+        )
+    }
+    }
 }
 
 @Composable
@@ -650,15 +678,18 @@ fun FolderRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val theme = LocalAppTheme.current
+    val cardShape = RoundedCornerShape(theme.shapes.cardCornerDp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 5.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .padding(horizontal = 16.dp, vertical = theme.shapes.listVerticalGapDp / 2 + 1.dp)
+            .clip(cardShape)
             .clickable(onClick = onClick),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(16.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = theme.cardColor,
+        shape = cardShape,
+        border = themedCardBorder(theme),
+        shadowElevation = theme.shapes.cardElevationDp,
     ) {
         Row(
             modifier = Modifier.padding(14.dp),

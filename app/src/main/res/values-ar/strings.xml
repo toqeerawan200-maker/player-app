@@ -2,8 +2,8 @@
     <string name="app_name">VeloPlay</string>
     <string name="nav_videos">فيديو</string>
     <string name="nav_music">موسيقى</string>
-    <string name="nav_playlists">المكتبة</string>
-    <string name="nav_tools">المعادل</string>
+    <string name="nav_tools">الأدوات</string>
+    <string name="nav_eq">المعادل</string>
     <string name="nav_settings">الإعدادات</string>
     <string name="permission_title">افتح مكتبة الوسائط</string>
     <string name="permission_body">امنح إذن الوصول للوسائط لفحص الفيديو والصوت والمجلدات، أو افتح أي ملف مباشرة دون إذن التخزين.</string>

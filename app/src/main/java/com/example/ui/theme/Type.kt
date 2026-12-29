@@ -47,10 +47,12 @@ fun buildVeloTypography(
     fontScale: FontSizeScale = FontSizeScale.DEFAULT,
     boldText: Boolean = true,
     useArabicScript: Boolean = false,
+    headingFamilyOverride: FontFamily? = null,
+    bodyFamilyOverride: FontFamily? = null,
 ): Typography {
     val s = fontScale.scale
-    val displayFamily = if (useArabicScript) NotoNaskhArabicFamily else InterFamily
-    val bodyFamily = if (useArabicScript) NotoNaskhArabicFamily else InterFamily
+    val displayFamily = if (useArabicScript) NotoNaskhArabicFamily else (headingFamilyOverride ?: InterFamily)
+    val bodyFamily = if (useArabicScript) NotoNaskhArabicFamily else (bodyFamilyOverride ?: InterFamily)
     val monoFamily = if (useArabicScript) NotoNaskhArabicFamily else JetBrainsMonoFamily
 
     val wRegular = if (boldText) FontWeight.Medium else FontWeight.Normal

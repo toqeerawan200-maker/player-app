@@ -99,7 +99,7 @@ import com.example.R
 import com.example.data.model.AccentColor
 import com.example.data.model.AppLanguage
 import com.example.data.model.AppLogoOption
-import com.example.data.model.AudioTapMode
+import com.example.data.model.AudioPlayerStyle
 import com.example.data.model.DecoderMode
 import com.example.data.model.FontSizeScale
 import com.example.data.model.HdrMode
@@ -108,6 +108,8 @@ import com.example.data.model.PlaybackPreferences
 import com.example.data.model.SubtitleSettings
 import com.example.data.model.ThemeMode
 import com.example.data.model.VisualizerStyle
+import com.example.data.model.WallpaperColorTint
+import com.example.data.model.WallpaperPattern
 import com.example.player.DiagnosticsHelper
 import com.example.player.DiagnosticsSnapshot
 import com.example.player.RecompDiagnostics
@@ -115,8 +117,9 @@ import com.example.player.VisualizerFrame
 import com.example.ui.SelfTestState
 import com.example.ui.components.AudioWaveformVisualizer
 import com.example.ui.components.PrivacyPolicyDialog
-import com.example.ui.components.appLogoDrawableRes
 import com.example.ui.components.formatFileSize
+import com.example.ui.theme.LocalAppTheme
+import com.example.ui.theme.themedCardBorder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -141,7 +144,7 @@ fun SettingsScreen(
     doubleTapSeekSec: Int,
     longPressSpeed: Float,
     useTextureView: Boolean,
-    audioTapMode: AudioTapMode,
+    audioPlayerStyle: AudioPlayerStyle,
     visualizerEnabled: Boolean,
     visualizerStyle: VisualizerStyle,
     visualizerSensitivity: Float,
@@ -150,22 +153,26 @@ fun SettingsScreen(
     isPlaying: Boolean,
     playbackPrefs: PlaybackPreferences,
     crossfadeStatus: String,
-    canPostPromotedLiveUpdates: Boolean,
     hasVaultPin: Boolean,
     vaultBiometricEnabled: Boolean,
     thumbnailCacheBytes: Long = 0L,
     bottomContentPadding: Dp,
-    onSelectTheme: (ThemeMode) -> Unit,
-    onSelectAccentColor: (AccentColor) -> Unit = {},
-    onToggleDynamicColor: (Boolean) -> Unit = {},
+    onOpenThemes: () -> Unit = {},
+    onToggleThemeFollowSystem: (Boolean) -> Unit = {},
     onSelectFontSizeScale: (FontSizeScale) -> Unit = {},
     onToggleBoldText: (Boolean) -> Unit = {},
     onToggleShowTabLabels: (Boolean) -> Unit = {},
     onSelectAppLanguage: (AppLanguage) -> Unit = {},
-    onSelectAppLogo: (AppLogoOption) -> Unit,
     onSelectHdrMode: (HdrMode) -> Unit = {},
     onSelectDecoderMode: (DecoderMode) -> Unit,
     onSelectHudStyle: (HudStyle) -> Unit,
+    onToggleGestureBrightness: (Boolean) -> Unit = {},
+    onToggleGestureVolume: (Boolean) -> Unit = {},
+    onToggleGestureSeek: (Boolean) -> Unit = {},
+    onToggleGesturePinchZoom: (Boolean) -> Unit = {},
+    onToggleGestureDoubleTapCenter: (Boolean) -> Unit = {},
+    onGestureSensitivityChange: (Float) -> Unit = {},
+    onToggleRememberBrightness: (Boolean) -> Unit = {},
     onToggleShowHiddenFiles: (Boolean) -> Unit,
     onToggleBackgroundAudio: (Boolean) -> Unit = {},
     onToggleReplayGain: (Boolean) -> Unit = {},
@@ -176,11 +183,8 @@ fun SettingsScreen(
     onToggleGapless: (Boolean) -> Unit,
     onToggleCrossfade: (Boolean) -> Unit,
     onCrossfadeDurationChange: (Int) -> Unit,
-    onToggleLivePill: (Boolean) -> Unit,
-    onToggleLiveUpdateNotif: (Boolean) -> Unit,
     onToggleCustomVolumeHud: (Boolean) -> Unit,
     onToggleShowClock: (Boolean) -> Unit,
-    onOpenLiveUpdateSettings: () -> Unit,
     onSubtitleSizeChange: (Float) -> Unit,
     onSubtitleOpacityChange: (Float) -> Unit,
     onToggleResume: (Boolean) -> Unit,
@@ -188,7 +192,7 @@ fun SettingsScreen(
     onDoubleTapSeekChange: (Int) -> Unit,
     onLongPressSpeedChange: (Float) -> Unit,
     onToggleTextureView: (Boolean) -> Unit,
-    onSelectAudioTapMode: (AudioTapMode) -> Unit,
+    onSelectAudioPlayerStyle: (AudioPlayerStyle) -> Unit,
     onSetupVaultPin: () -> Unit,
     onToggleVaultBiometric: (Boolean) -> Unit,
     onClearVaultPin: () -> Unit,
@@ -245,10 +249,12 @@ fun SettingsScreen(
     ) {
         // Branded Header
         item(key = "settings_header") {
+            val activeTheme = LocalAppTheme.current
             Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(activeTheme.shapes.cardCornerDp),
+                color = activeTheme.cardColor,
+                border = themedCardBorder(activeTheme),
+                shadowElevation = activeTheme.shapes.cardElevationDp,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -258,7 +264,7 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Image(
-                        painter = painterResource(appLogoDrawableRes(playbackPrefs.appLogoOption)),
+                        painter = painterResource(R.drawable.ic_veloplay_mark),
                         contentDescription = stringResource(R.string.app_name),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -273,9 +279,11 @@ fun SettingsScreen(
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "v${BuildConfig.VERSION_NAME} • ${playbackPrefs.appLanguage.nativeLabel}",
+                            text = "v${BuildConfig.VERSION_NAME} • ${activeTheme.name} • ${playbackPrefs.appLanguage.nativeLabel}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -328,79 +336,79 @@ fun SettingsScreen(
         }
 
         // 1. APPEARANCE
-        if (matches(SettingsGroup.APPEARANCE, "appearance theme dark light amoled system accent color dynamic font bold tab labels logo icon")) {
+        if (matches(SettingsGroup.APPEARANCE, "appearance theme skins islamic modern dark light amoled font bold tab labels")) {
             item(key = "sec_appearance") {
+                val activeTheme = LocalAppTheme.current
                 SettingsSectionCard(
                     icon = Icons.Rounded.Palette,
                     title = stringResource(R.string.settings_appearance),
-                    subtitle = "Theme, accent color, font scale, bold text, app logo",
+                    subtitle = "Themes, font size, bold text & bottom tab labels",
                 ) {
-                    Text("Theme", style = MaterialTheme.typography.labelLarge)
-                    Spacer(Modifier.height(6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ThemeMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = mode == themeMode,
-                                onClick = { onSelectTheme(mode) },
-                                label = { Text(mode.label, maxLines = 1, softWrap = false) },
+                    // Complete PLAYit-style Theme Gallery Entry
+                    Surface(
+                        onClick = onOpenThemes,
+                        shape = RoundedCornerShape(activeTheme.shapes.buttonCornerDp),
+                        color = activeTheme.colors.primaryContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, activeTheme.colors.primary.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_open_themes_card"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("theme_chip_${mode.name.lowercase()}"),
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(activeTheme.colors.primary),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Palette,
+                                    contentDescription = null,
+                                    tint = activeTheme.colors.onPrimary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Themes (${activeTheme.name})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${com.example.ui.theme.AppThemeId.entries.size} complete Islamic & modern skins with live preview",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Browse",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = activeTheme.colors.primary,
                             )
                         }
                     }
 
-                    Spacer(Modifier.height(12.dp))
-                    Text("Accent Color", style = MaterialTheme.typography.labelLarge)
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AccentColor.entries.forEach { accent ->
-                            val selected = playbackPrefs.accentColor == accent && !playbackPrefs.dynamicColorEnabled
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .clickable { onSelectAccentColor(accent) }
-                                    .testTag("accent_chip_${accent.name.lowercase()}"),
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(accent.swatchArgb))
-                                        .border(
-                                            width = if (selected) 3.dp else 1.dp,
-                                            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
-                                            shape = CircleShape,
-                                        ),
-                                ) {
-                                    if (selected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = accent.label,
-                                            tint = MaterialTheme.colorScheme.surface,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    if (activeTheme.supportsLightDarkVariant) {
                         SettingsDivider()
                         SettingsSwitchRow(
-                            title = "Dynamic Color (Material You)",
-                            subtitle = "Match colors to your wallpaper on Android 12+",
-                            checked = playbackPrefs.dynamicColorEnabled,
-                            onCheckedChange = onToggleDynamicColor,
-                            testTag = "switch_dynamic_color",
+                            title = "Follow System Light / Dark",
+                            subtitle = "Automatically switch ${activeTheme.name} to light or dark",
+                            checked = playbackPrefs.themeFollowSystemLightDark,
+                            onCheckedChange = onToggleThemeFollowSystem,
+                            testTag = "switch_theme_follow_system",
                         )
                     }
 
@@ -437,55 +445,6 @@ fun SettingsScreen(
                         onCheckedChange = onToggleShowTabLabels,
                         testTag = "switch_tab_labels",
                     )
-
-                    SettingsDivider()
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Apps, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Brand Logo Style", style = MaterialTheme.typography.labelLarge)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        AppLogoOption.entries.forEach { opt ->
-                            val selected = playbackPrefs.appLogoOption == opt
-                            Surface(
-                                onClick = { onSelectAppLogo(opt) },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                                else MaterialTheme.colorScheme.surfaceContainer,
-                                border = BorderStroke(
-                                    width = if (selected) 1.5.dp else 1.dp,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                ),
-                                modifier = Modifier.testTag("logo_opt_${opt.name.lowercase()}"),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(10.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Image(
-                                        painter = painterResource(appLogoDrawableRes(opt)),
-                                        contentDescription = opt.label,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(12.dp)),
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = opt.label.substringBefore(" "),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -620,18 +579,21 @@ fun SettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.TouchApp, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Audio Single-Tap Mode", style = MaterialTheme.typography.labelLarge)
+                        Text("Audio Player Style", style = MaterialTheme.typography.labelLarge)
                     }
                     Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AudioTapMode.entries.forEach { mode ->
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        AudioPlayerStyle.entries.forEach { style ->
                             FilterChip(
-                                selected = mode == audioTapMode,
-                                onClick = { onSelectAudioTapMode(mode) },
-                                label = { Text(mode.label, maxLines = 1, softWrap = false) },
+                                selected = style == audioPlayerStyle,
+                                onClick = { onSelectAudioPlayerStyle(style) },
+                                label = { Text(style.label, maxLines = 1, softWrap = false) },
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp),
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_audio_style_${style.name.lowercase()}"),
                             )
                         }
                     }
@@ -686,6 +648,81 @@ fun SettingsScreen(
                         checked = playbackPrefs.autoResumeOnHeadsetReconnect,
                         onCheckedChange = onToggleAutoResumeHeadset,
                         testTag = "switch_auto_resume_headset",
+                    )
+                }
+            }
+        }
+
+        // 4B. GESTURES & BRIGHTNESS
+        if (matches(SettingsGroup.PLAYBACK, "gestures swipe pinch zoom brightness volume boost sensitivity double tap seek play pause")) {
+            item(key = "sec_gestures") {
+                SettingsSectionCard(
+                    icon = Icons.Rounded.TouchApp,
+                    title = "Gestures & Screen Controls",
+                    subtitle = "Swipe brightness, 300% volume, seek, pinch zoom & sensitivity",
+                    testTag = "settings_gestures_card",
+                ) {
+                    SettingsSwitchRow(
+                        title = "Left-edge Brightness Swipe",
+                        subtitle = "Slide up/down on the left side to adjust screen brightness",
+                        checked = playbackPrefs.gestureBrightnessEnabled,
+                        onCheckedChange = onToggleGestureBrightness,
+                        testTag = "switch_gesture_brightness",
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "Right-edge Volume & 300% Boost Swipe",
+                        subtitle = "Slide past 100% with haptic detent for software boost",
+                        checked = playbackPrefs.gestureVolumeEnabled,
+                        onCheckedChange = onToggleGestureVolume,
+                        testTag = "switch_gesture_volume",
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "Horizontal Seek Swipe",
+                        subtitle = "Drag left/right across video to preview & seek",
+                        checked = playbackPrefs.gestureSeekEnabled,
+                        onCheckedChange = onToggleGestureSeek,
+                        testTag = "switch_gesture_seek",
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "Pinch-to-Zoom & Pan",
+                        subtitle = "Pinch from 50% to 400% zoom and pan zoomed video",
+                        checked = playbackPrefs.gesturePinchZoomEnabled,
+                        onCheckedChange = onToggleGesturePinchZoom,
+                        testTag = "switch_gesture_pinch_zoom",
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "Double-tap Center Play / Pause",
+                        subtitle = "Double-tap the middle zone to toggle playback",
+                        checked = playbackPrefs.gestureDoubleTapCenterPlayPause,
+                        onCheckedChange = onToggleGestureDoubleTapCenter,
+                        testTag = "switch_gesture_double_tap_center",
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "Remember Video Brightness",
+                        subtitle = "Restore your last adjusted brightness when opening a video",
+                        checked = playbackPrefs.rememberBrightness,
+                        onCheckedChange = onToggleRememberBrightness,
+                        testTag = "switch_remember_brightness",
+                    )
+                    SettingsDivider()
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        Text("Gesture Sensitivity", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                        Text(
+                            text = "%.2f×".format(playbackPrefs.gestureSensitivity),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Slider(
+                        value = playbackPrefs.gestureSensitivity.coerceIn(0.5f, 2.0f),
+                        onValueChange = onGestureSensitivityChange,
+                        valueRange = 0.5f..2.0f,
+                        modifier = Modifier.testTag("slider_gesture_sensitivity"),
                     )
                 }
             }
@@ -882,37 +919,15 @@ fun SettingsScreen(
             }
         }
 
-        // 7. NOTIFICATIONS
-        if (matches(SettingsGroup.SYSTEM, "notifications live pill notch android 16 promoted volume hud")) {
+        // 7. NOTIFICATIONS & HUD
+        if (matches(SettingsGroup.SYSTEM, "notifications volume hud")) {
             item(key = "sec_notifications") {
                 SettingsSectionCard(
                     icon = Icons.Rounded.Layers,
                     title = stringResource(R.string.settings_notifications),
-                    subtitle = "Live Pill, Android 16 Live Updates & volume HUD",
-                    testTag = "settings_live_pill_card",
+                    subtitle = "Custom Volume HUD",
+                    testTag = "settings_notifications_card",
                 ) {
-                    SettingsSwitchRow(
-                        title = "In-App Live Pill",
-                        subtitle = "Floating notch media chip inside VeloPlay",
-                        checked = playbackPrefs.livePillEnabled,
-                        onCheckedChange = onToggleLivePill,
-                        testTag = "switch_live_pill_inapp",
-                    )
-                    SettingsDivider()
-                    val sysStatus = if (Build.VERSION.SDK_INT >= 36) {
-                        if (canPostPromotedLiveUpdates) "Live status-bar updates allowed"
-                        else "Enable promoted updates in system settings for status-bar chip"
-                    } else {
-                        "Shows ongoing playback controls in your notification shade"
-                    }
-                    SettingsSwitchRow(
-                        title = "System Live Updates",
-                        subtitle = sysStatus,
-                        checked = playbackPrefs.liveUpdateNotifEnabled,
-                        onCheckedChange = onToggleLiveUpdateNotif,
-                        testTag = "switch_live_update_notif",
-                    )
-                    SettingsDivider()
                     SettingsSwitchRow(
                         title = "Custom Volume HUD",
                         subtitle = "Show 0–300% boost slider when pressing hardware volume buttons",
@@ -920,18 +935,6 @@ fun SettingsScreen(
                         onCheckedChange = onToggleCustomVolumeHud,
                         testTag = "switch_custom_volume_hud",
                     )
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = onOpenLiveUpdateSettings,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("btn_open_live_update_settings"),
-                    ) {
-                        Icon(Icons.Rounded.NotificationsActive, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (Build.VERSION.SDK_INT >= 36) "Manage Live Updates" else "Notification Settings")
-                    }
                 }
             }
         }
@@ -1034,7 +1037,7 @@ fun SettingsScreen(
                     SettingsSwitchRow(
                         title = "Enable Safe Mode",
                         subtitle = if (safeModeEnabled) {
-                            "ON — Live Pill, Visualizer, Crossfade, Boost >100%, Voice Clarity & Night Mode are paused."
+                            "ON — Visualizer, Crossfade, Boost >100%, Voice Clarity & Night Mode are paused."
                         } else {
                             "OFF — All audio and visual effects enabled."
                         },
@@ -1200,7 +1203,6 @@ fun SettingsScreen(
                             DiagnosticRow("Media Access", diag.grantedMediaPermissions)
                             DiagnosticRow("All Files Access", if (diag.allFilesAccessGranted) "Granted" else "Not granted")
                             DiagnosticRow("Notifications", diag.notificationPermissionState)
-                            DiagnosticRow("Promoted Alerts", diag.promotedNotificationsAllowed)
                             DiagnosticRow("Media3 Version", diag.media3Version)
                             DiagnosticRow("Library Items", "${diag.totalLibraryItems} (${diag.videoCount} video, ${diag.audioCount} audio)")
                             Spacer(Modifier.height(6.dp))
@@ -1335,10 +1337,12 @@ private fun SettingsSectionCard(
     testTag: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val activeTheme = LocalAppTheme.current
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = activeTheme.cardColor,
+        shape = RoundedCornerShape(activeTheme.shapes.cardCornerDp),
+        border = themedCardBorder(activeTheme),
+        shadowElevation = activeTheme.shapes.cardElevationDp,
         modifier = Modifier
             .fillMaxWidth()
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),

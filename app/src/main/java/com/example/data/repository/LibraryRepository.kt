@@ -15,7 +15,7 @@ import com.example.data.local.StreamHistoryEntity
 import com.example.data.local.VideoBookmarkEntity
 import com.example.data.local.VideoTrackPrefsEntity
 import com.example.data.model.AppLogoOption
-import com.example.data.model.AudioTapMode
+import com.example.data.model.AudioPlayerStyle
 import com.example.data.model.DecoderMode
 import com.example.data.model.EqualizerUiState
 import com.example.data.model.HudStyle
@@ -94,7 +94,7 @@ class LibraryRepository(
     val doubleTapSeekSec: Flow<Int> = settings.doubleTapSeekSec
     val longPressSpeed: Flow<Float> = settings.longPressSpeed
     val useTextureView: Flow<Boolean> = settings.useTextureView
-    val audioTapMode: Flow<AudioTapMode> = settings.audioTapMode
+    val audioPlayerStyle: Flow<AudioPlayerStyle> = settings.audioPlayerStyle
     val visualizerEnabled: Flow<Boolean> = settings.visualizerEnabled
     val visualizerStyle: Flow<VisualizerStyle> = settings.visualizerStyle
     val visualizerSensitivity: Flow<Float> = settings.visualizerSensitivity
@@ -235,7 +235,7 @@ class LibraryRepository(
     suspend fun setDoubleTapSeekSec(sec: Int) = settings.setDoubleTapSeekSec(sec)
     suspend fun setLongPressSpeed(speed: Float) = settings.setLongPressSpeed(speed)
     suspend fun setUseTextureView(useTexture: Boolean) = settings.setUseTextureView(useTexture)
-    suspend fun setAudioTapMode(mode: AudioTapMode) = settings.setAudioTapMode(mode)
+    suspend fun setAudioPlayerStyle(style: AudioPlayerStyle) = settings.setAudioPlayerStyle(style)
     suspend fun setVisualizerEnabled(enabled: Boolean) = settings.setVisualizerEnabled(enabled)
     suspend fun setVisualizerStyle(style: VisualizerStyle) = settings.setVisualizerStyle(style)
     suspend fun setVisualizerSensitivity(sensitivity: Float) = settings.setVisualizerSensitivity(sensitivity)
@@ -243,13 +243,26 @@ class LibraryRepository(
     suspend fun setGaplessPlayback(enabled: Boolean) = settings.setGaplessPlayback(enabled)
     suspend fun setCrossfadeEnabled(enabled: Boolean) = settings.setCrossfadeEnabled(enabled)
     suspend fun setCrossfadeDurationSec(seconds: Int) = settings.setCrossfadeDurationSec(seconds)
-    suspend fun setLivePillEnabled(enabled: Boolean) = settings.setLivePillEnabled(enabled)
-    suspend fun setLiveUpdateNotifEnabled(enabled: Boolean) = settings.setLiveUpdateNotifEnabled(enabled)
     suspend fun setCustomVolumeHudEnabled(enabled: Boolean) = settings.setCustomVolumeHudEnabled(enabled)
     suspend fun setShowClockInFullscreen(enabled: Boolean) = settings.setShowClockInFullscreen(enabled)
     suspend fun setShowHiddenFiles(enabled: Boolean) = settings.setShowHiddenFiles(enabled)
     suspend fun setDecoderMode(mode: DecoderMode) = settings.setDecoderMode(mode)
     suspend fun setHudStyle(style: HudStyle) = settings.setHudStyle(style)
+    suspend fun setWallpaperPattern(pattern: com.example.data.model.WallpaperPattern) = settings.setWallpaperPattern(pattern)
+    suspend fun setWallpaperIntensity(intensity: Float) = settings.setWallpaperIntensity(intensity)
+    suspend fun setWallpaperColorTint(tint: com.example.data.model.WallpaperColorTint) = settings.setWallpaperColorTint(tint)
+    suspend fun setGestureBrightnessEnabled(enabled: Boolean) = settings.setGestureBrightnessEnabled(enabled)
+    suspend fun setGestureVolumeEnabled(enabled: Boolean) = settings.setGestureVolumeEnabled(enabled)
+    suspend fun setGestureSeekEnabled(enabled: Boolean) = settings.setGestureSeekEnabled(enabled)
+    suspend fun setGesturePinchZoomEnabled(enabled: Boolean) = settings.setGesturePinchZoomEnabled(enabled)
+    suspend fun setGestureDoubleTapCenterPlayPause(enabled: Boolean) = settings.setGestureDoubleTapCenterPlayPause(enabled)
+    suspend fun setGestureSensitivity(sensitivity: Float) = settings.setGestureSensitivity(sensitivity)
+    suspend fun setRememberBrightness(enabled: Boolean) = settings.setRememberBrightness(enabled)
+    suspend fun setSavedBrightness(brightness: Float) = settings.setSavedBrightness(brightness)
+    suspend fun setAppThemeId(themeId: String) = settings.setAppThemeId(themeId)
+    suspend fun setThemeFollowSystemLightDark(follow: Boolean) = settings.setThemeFollowSystemLightDark(follow)
+    suspend fun setAutoIslamicThemeEnabled(enabled: Boolean) = settings.setAutoIslamicThemeEnabled(enabled)
+    suspend fun setDismissedIslamicSuggestionKey(key: String) = settings.setDismissedIslamicSuggestionKey(key)
     suspend fun setAppLogoOption(option: AppLogoOption) = settings.setAppLogoOption(option)
     suspend fun setVaultBiometricEnabled(enabled: Boolean) = settings.setVaultBiometricEnabled(enabled)
     suspend fun setVaultPin(pin: String) = settings.setVaultPin(pin)

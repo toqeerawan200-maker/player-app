@@ -11,6 +11,16 @@
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
+-keep class com.example.editor.** { *; }
+-keepclassmembers enum com.example.editor.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+-keepclassmembers enum com.example.ui.theme.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+-keep class com.example.ui.theme.IslamicOccasionAdvisor { *; }
 
 # Room Database
 -keep class * extends androidx.room.RoomDatabase { *; }

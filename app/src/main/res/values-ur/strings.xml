@@ -2,8 +2,8 @@
     <string name="app_name">VeloPlay</string>
     <string name="nav_videos">ویڈیوز</string>
     <string name="nav_music">آڈیو</string>
-    <string name="nav_playlists">لائبریری</string>
-    <string name="nav_tools">ایکولائزر</string>
+    <string name="nav_tools">ٹولز</string>
+    <string name="nav_eq">ایکولائزر</string>
     <string name="nav_settings">سیٹنگز</string>
     <string name="permission_title">میڈیا لائبریری کھولیں</string>
     <string name="permission_body">ویڈیوز، آڈیو اور فولڈرز اسکین کرنے کے لیے میڈیا تک رسائی دیں۔ آپ بغیر اجازت کے بھی فائلیں براہِ راست کھول سکتے ہیں۔</string>

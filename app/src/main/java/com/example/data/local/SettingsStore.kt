@@ -13,7 +13,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AccentColor
 import com.example.data.model.AppLanguage
 import com.example.data.model.AppLogoOption
-import com.example.data.model.AudioTapMode
+import com.example.data.model.AudioPlayerStyle
 import com.example.data.model.DecoderMode
 import com.example.data.model.EqualizerPresets
 import com.example.data.model.EqualizerUiState
@@ -25,6 +25,8 @@ import com.example.data.model.ReverbPreset
 import com.example.data.model.SubtitleSettings
 import com.example.data.model.ThemeMode
 import com.example.data.model.VisualizerStyle
+import com.example.data.model.WallpaperColorTint
+import com.example.data.model.WallpaperPattern
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -59,7 +61,7 @@ class SettingsStore(private val context: Context) {
         val DOUBLE_TAP_SEEK_SEC = intPreferencesKey("double_tap_seek_sec")
         val LONG_PRESS_SPEED = floatPreferencesKey("long_press_speed")
         val USE_TEXTURE_VIEW = booleanPreferencesKey("use_texture_view")
-        val AUDIO_TAP_MODE = stringPreferencesKey("audio_tap_mode")
+        val AUDIO_PLAYER_STYLE = stringPreferencesKey("audio_player_style")
         val VISUALIZER_ENABLED = booleanPreferencesKey("visualizer_enabled")
         val VISUALIZER_STYLE = stringPreferencesKey("visualizer_style")
         val VISUALIZER_SENSITIVITY = floatPreferencesKey("visualizer_sensitivity")
@@ -67,8 +69,6 @@ class SettingsStore(private val context: Context) {
         val GAPLESS_PLAYBACK = booleanPreferencesKey("gapless_playback")
         val CROSSFADE_ENABLED = booleanPreferencesKey("crossfade_enabled")
         val CROSSFADE_DURATION_SEC = intPreferencesKey("crossfade_duration_sec")
-        val LIVE_PILL_ENABLED = booleanPreferencesKey("live_pill_enabled")
-        val LIVE_UPDATE_NOTIF_ENABLED = booleanPreferencesKey("live_update_notif_enabled")
         val CUSTOM_VOLUME_HUD_ENABLED = booleanPreferencesKey("custom_volume_hud_enabled")
         val SHOW_CLOCK_IN_FULLSCREEN = booleanPreferencesKey("show_clock_in_fullscreen")
         val SHOW_HIDDEN_FILES = booleanPreferencesKey("show_hidden_files")
@@ -95,6 +95,21 @@ class SettingsStore(private val context: Context) {
         val NEXT_EPISODE_AUTO_PLAY = booleanPreferencesKey("next_episode_auto_play")
         val SHAKE_TO_SKIP_ENABLED = booleanPreferencesKey("shake_to_skip_enabled")
         val AUTO_RESUME_HEADSET = booleanPreferencesKey("auto_resume_headset")
+        val WALLPAPER_PATTERN = stringPreferencesKey("wallpaper_pattern")
+        val WALLPAPER_INTENSITY = floatPreferencesKey("wallpaper_intensity")
+        val WALLPAPER_COLOR_TINT = stringPreferencesKey("wallpaper_color_tint")
+        val GESTURE_BRIGHTNESS_ENABLED = booleanPreferencesKey("gesture_brightness_enabled")
+        val GESTURE_VOLUME_ENABLED = booleanPreferencesKey("gesture_volume_enabled")
+        val GESTURE_SEEK_ENABLED = booleanPreferencesKey("gesture_seek_enabled")
+        val GESTURE_PINCH_ZOOM_ENABLED = booleanPreferencesKey("gesture_pinch_zoom_enabled")
+        val GESTURE_DOUBLE_TAP_CENTER_PP = booleanPreferencesKey("gesture_double_tap_center_pp")
+        val GESTURE_SENSITIVITY = floatPreferencesKey("gesture_sensitivity")
+        val REMEMBER_BRIGHTNESS = booleanPreferencesKey("remember_brightness")
+        val SAVED_BRIGHTNESS = floatPreferencesKey("saved_brightness")
+        val APP_THEME_ID = stringPreferencesKey("app_theme_id")
+        val THEME_FOLLOW_SYSTEM = booleanPreferencesKey("theme_follow_system_light_dark")
+        val AUTO_ISLAMIC_THEME = booleanPreferencesKey("auto_islamic_theme_enabled")
+        val DISMISSED_ISLAMIC_SUGGESTION = stringPreferencesKey("dismissed_islamic_suggestion_key")
     }
 
     val themeMode: Flow<ThemeMode> = context.veloDataStore.data.map { prefs ->
@@ -141,13 +156,13 @@ class SettingsStore(private val context: Context) {
         prefs[Keys.USE_TEXTURE_VIEW] ?: false
     }
 
-    val audioTapMode: Flow<AudioTapMode> = context.veloDataStore.data.map { prefs ->
-        val raw = prefs[Keys.AUDIO_TAP_MODE] ?: AudioTapMode.CLASSIC.name
-        runCatching { AudioTapMode.valueOf(raw) }.getOrDefault(AudioTapMode.CLASSIC)
+    val audioPlayerStyle: Flow<AudioPlayerStyle> = context.veloDataStore.data.map { prefs ->
+        val raw = prefs[Keys.AUDIO_PLAYER_STYLE] ?: AudioPlayerStyle.ALBUM_ART_CARD.name
+        runCatching { AudioPlayerStyle.valueOf(raw) }.getOrDefault(AudioPlayerStyle.ALBUM_ART_CARD)
     }
 
     val visualizerEnabled: Flow<Boolean> = context.veloDataStore.data.map { prefs ->
-        prefs[Keys.VISUALIZER_ENABLED] ?: true
+        prefs[Keys.VISUALIZER_ENABLED] ?: false
     }
 
     val visualizerStyle: Flow<VisualizerStyle> = context.veloDataStore.data.map { prefs ->
@@ -181,19 +196,27 @@ class SettingsStore(private val context: Context) {
         val hdr = runCatching {
             HdrMode.valueOf(prefs[Keys.HDR_MODE] ?: HdrMode.AUTO.name)
         }.getOrDefault(HdrMode.AUTO)
+        val playerStyle = runCatching {
+            AudioPlayerStyle.valueOf(prefs[Keys.AUDIO_PLAYER_STYLE] ?: AudioPlayerStyle.ALBUM_ART_CARD.name)
+        }.getOrDefault(AudioPlayerStyle.ALBUM_ART_CARD)
+        val wpPattern = runCatching {
+            WallpaperPattern.valueOf(prefs[Keys.WALLPAPER_PATTERN] ?: WallpaperPattern.STAR_HEXAGON.name)
+        }.getOrDefault(WallpaperPattern.STAR_HEXAGON)
+        val wpTint = runCatching {
+            WallpaperColorTint.valueOf(prefs[Keys.WALLPAPER_COLOR_TINT] ?: WallpaperColorTint.ACCENT.name)
+        }.getOrDefault(WallpaperColorTint.ACCENT)
 
         PlaybackPreferences(
             playWithOtherApps = prefs[Keys.PLAY_WITH_OTHER_APPS] ?: false,
             gaplessPlayback = prefs[Keys.GAPLESS_PLAYBACK] ?: true,
             crossfadeEnabled = prefs[Keys.CROSSFADE_ENABLED] ?: false,
             crossfadeDurationSec = (prefs[Keys.CROSSFADE_DURATION_SEC] ?: 4).coerceIn(1, 12),
-            livePillEnabled = prefs[Keys.LIVE_PILL_ENABLED] ?: true,
-            liveUpdateNotifEnabled = prefs[Keys.LIVE_UPDATE_NOTIF_ENABLED] ?: true,
             customVolumeHudEnabled = prefs[Keys.CUSTOM_VOLUME_HUD_ENABLED] ?: true,
             showClockInFullscreen = prefs[Keys.SHOW_CLOCK_IN_FULLSCREEN] ?: false,
             showHiddenFiles = prefs[Keys.SHOW_HIDDEN_FILES] ?: false,
             decoderMode = decoder,
             hudStyle = hud,
+            audioPlayerStyle = playerStyle,
             appLogoOption = logo,
             accentColor = accent,
             dynamicColorEnabled = prefs[Keys.DYNAMIC_COLOR_ENABLED] ?: false,
@@ -210,6 +233,21 @@ class SettingsStore(private val context: Context) {
             nextEpisodeAutoPlay = prefs[Keys.NEXT_EPISODE_AUTO_PLAY] ?: true,
             shakeToSkipEnabled = prefs[Keys.SHAKE_TO_SKIP_ENABLED] ?: false,
             autoResumeOnHeadsetReconnect = prefs[Keys.AUTO_RESUME_HEADSET] ?: false,
+            wallpaperPattern = wpPattern,
+            wallpaperIntensity = (prefs[Keys.WALLPAPER_INTENSITY] ?: 0.08f).coerceIn(0.02f, 0.25f),
+            wallpaperColorTint = wpTint,
+            gestureBrightnessEnabled = prefs[Keys.GESTURE_BRIGHTNESS_ENABLED] ?: true,
+            gestureVolumeEnabled = prefs[Keys.GESTURE_VOLUME_ENABLED] ?: true,
+            gestureSeekEnabled = prefs[Keys.GESTURE_SEEK_ENABLED] ?: true,
+            gesturePinchZoomEnabled = prefs[Keys.GESTURE_PINCH_ZOOM_ENABLED] ?: true,
+            gestureDoubleTapCenterPlayPause = prefs[Keys.GESTURE_DOUBLE_TAP_CENTER_PP] ?: true,
+            gestureSensitivity = (prefs[Keys.GESTURE_SENSITIVITY] ?: 1.0f).coerceIn(0.5f, 2.0f),
+            rememberBrightness = prefs[Keys.REMEMBER_BRIGHTNESS] ?: false,
+            savedBrightness = prefs[Keys.SAVED_BRIGHTNESS] ?: -1f,
+            appThemeId = prefs[Keys.APP_THEME_ID] ?: "MADINAH_EMERALD",
+            themeFollowSystemLightDark = prefs[Keys.THEME_FOLLOW_SYSTEM] ?: false,
+            autoIslamicThemeEnabled = prefs[Keys.AUTO_ISLAMIC_THEME] ?: false,
+            dismissedIslamicSuggestionKey = prefs[Keys.DISMISSED_ISLAMIC_SUGGESTION] ?: "",
         )
     }
 
@@ -351,8 +389,8 @@ class SettingsStore(private val context: Context) {
         context.veloDataStore.edit { it[Keys.USE_TEXTURE_VIEW] = useTexture }
     }
 
-    suspend fun setAudioTapMode(mode: AudioTapMode) {
-        context.veloDataStore.edit { it[Keys.AUDIO_TAP_MODE] = mode.name }
+    suspend fun setAudioPlayerStyle(style: AudioPlayerStyle) {
+        context.veloDataStore.edit { it[Keys.AUDIO_PLAYER_STYLE] = style.name }
     }
 
     suspend fun setVisualizerEnabled(enabled: Boolean) {
@@ -381,14 +419,6 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setCrossfadeDurationSec(seconds: Int) {
         context.veloDataStore.edit { it[Keys.CROSSFADE_DURATION_SEC] = seconds.coerceIn(1, 12) }
-    }
-
-    suspend fun setLivePillEnabled(enabled: Boolean) {
-        context.veloDataStore.edit { it[Keys.LIVE_PILL_ENABLED] = enabled }
-    }
-
-    suspend fun setLiveUpdateNotifEnabled(enabled: Boolean) {
-        context.veloDataStore.edit { it[Keys.LIVE_UPDATE_NOTIF_ENABLED] = enabled }
     }
 
     suspend fun setCustomVolumeHudEnabled(enabled: Boolean) {
@@ -475,8 +505,6 @@ class SettingsStore(private val context: Context) {
     suspend fun enableSafeModeAndDisableHeavyFeatures() {
         context.veloDataStore.edit { prefs ->
             prefs[Keys.SAFE_MODE_ENABLED] = true
-            prefs[Keys.LIVE_PILL_ENABLED] = false
-            prefs[Keys.LIVE_UPDATE_NOTIF_ENABLED] = false
             prefs[Keys.VISUALIZER_ENABLED] = false
             prefs[Keys.CROSSFADE_ENABLED] = false
             prefs[Keys.VOICE_CLARITY] = false
@@ -492,10 +520,68 @@ class SettingsStore(private val context: Context) {
         context.veloDataStore.edit { prefs ->
             prefs[Keys.SAFE_MODE_ENABLED] = false
             prefs[Keys.LAST_SUCCESSFUL_PLAYBACK_MS] = nowMs
-            prefs[Keys.LIVE_PILL_ENABLED] = true
-            prefs[Keys.LIVE_UPDATE_NOTIF_ENABLED] = true
-            prefs[Keys.VISUALIZER_ENABLED] = true
+            prefs[Keys.VISUALIZER_ENABLED] = false
         }
+    }
+
+    suspend fun setWallpaperPattern(pattern: WallpaperPattern) {
+        context.veloDataStore.edit { it[Keys.WALLPAPER_PATTERN] = pattern.name }
+    }
+
+    suspend fun setWallpaperIntensity(intensity: Float) {
+        context.veloDataStore.edit { it[Keys.WALLPAPER_INTENSITY] = intensity.coerceIn(0.02f, 0.25f) }
+    }
+
+    suspend fun setWallpaperColorTint(tint: WallpaperColorTint) {
+        context.veloDataStore.edit { it[Keys.WALLPAPER_COLOR_TINT] = tint.name }
+    }
+
+    suspend fun setGestureBrightnessEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.GESTURE_BRIGHTNESS_ENABLED] = enabled }
+    }
+
+    suspend fun setGestureVolumeEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.GESTURE_VOLUME_ENABLED] = enabled }
+    }
+
+    suspend fun setGestureSeekEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.GESTURE_SEEK_ENABLED] = enabled }
+    }
+
+    suspend fun setGesturePinchZoomEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.GESTURE_PINCH_ZOOM_ENABLED] = enabled }
+    }
+
+    suspend fun setGestureDoubleTapCenterPlayPause(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.GESTURE_DOUBLE_TAP_CENTER_PP] = enabled }
+    }
+
+    suspend fun setGestureSensitivity(sensitivity: Float) {
+        context.veloDataStore.edit { it[Keys.GESTURE_SENSITIVITY] = sensitivity.coerceIn(0.5f, 2.0f) }
+    }
+
+    suspend fun setRememberBrightness(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.REMEMBER_BRIGHTNESS] = enabled }
+    }
+
+    suspend fun setSavedBrightness(brightness: Float) {
+        context.veloDataStore.edit { it[Keys.SAVED_BRIGHTNESS] = brightness.coerceIn(0.02f, 1.0f) }
+    }
+
+    suspend fun setAppThemeId(themeId: String) {
+        context.veloDataStore.edit { it[Keys.APP_THEME_ID] = themeId }
+    }
+
+    suspend fun setThemeFollowSystemLightDark(follow: Boolean) {
+        context.veloDataStore.edit { it[Keys.THEME_FOLLOW_SYSTEM] = follow }
+    }
+
+    suspend fun setAutoIslamicThemeEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.AUTO_ISLAMIC_THEME] = enabled }
+    }
+
+    suspend fun setDismissedIslamicSuggestionKey(key: String) {
+        context.veloDataStore.edit { it[Keys.DISMISSED_ISLAMIC_SUGGESTION] = key }
     }
 
     suspend fun setDeveloperOptionsUnlocked(unlocked: Boolean) {

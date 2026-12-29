@@ -175,6 +175,7 @@ class MediaStoreScanner(private val context: Context) {
             add(MediaStore.Audio.Media.DISPLAY_NAME)
             add(MediaStore.Audio.Media.TITLE)
             add(MediaStore.Audio.Media.ARTIST)
+            add(MediaStore.Audio.Media.ALBUM)
             add(MediaStore.Audio.Media.ALBUM_ID)
             add(MediaStore.Audio.Media.DURATION)
             add(MediaStore.Audio.Media.SIZE)
@@ -199,6 +200,7 @@ class MediaStoreScanner(private val context: Context) {
                 val nameCol = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
                 val titleCol = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
                 val artistCol = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+                val albumCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
                 val albumIdCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID)
                 val durCol = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
                 val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
@@ -230,6 +232,8 @@ class MediaStoreScanner(private val context: Context) {
                             ?: "Track $id"
                         val rawArtist = if (artistCol >= 0) cursor.getString(artistCol) else null
                         val artist = rawArtist?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Artist"
+                        val rawAlbum = if (albumCol >= 0) cursor.getString(albumCol) else null
+                        val albumName = rawAlbum?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Album"
                         val albumId = if (albumIdCol >= 0) cursor.getLong(albumIdCol).coerceAtLeast(0L) else 0L
                         val albumArtUri = if (albumId > 0L) {
                             runCatching {
@@ -272,6 +276,7 @@ class MediaStoreScanner(private val context: Context) {
                             sizeBytes = size,
                             dateAddedSec = dateAdded,
                             albumId = albumId,
+                            albumName = albumName,
                             albumArtUri = albumArtUri,
                             isHidden = hiddenEntry,
                             filePath = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) rawPath.takeIf { it.isNotBlank() } else "$folderPath/${displayName.orEmpty()}".takeIf { it.isNotBlank() },

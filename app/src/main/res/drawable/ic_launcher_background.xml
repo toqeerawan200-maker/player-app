@@ -1,5 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
-    <solid android:color="#0B1425" />
-</shape>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Emerald-to-teal diagonal gradient backdrop -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="108"
+                android:endY="108"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item
+                    android:color="#FF053D2E"
+                    android:offset="0" />
+                <item
+                    android:color="#FF046A57"
+                    android:offset="0.52" />
+                <item
+                    android:color="#FF0D5E69"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Soft luminous top-right glow -->
+    <path
+        android:fillAlpha="0.22"
+        android:pathData="M54,10 C82,10 104,32 104,58 C104,84 82,104 54,104 C26,104 4,84 4,58 C4,32 26,10 54,10 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="36"
+                android:centerY="28"
+                android:gradientRadius="68"
+                android:type="radial">
+                <item
+                    android:color="#FF2DD4BF"
+                    android:offset="0" />
+                <item
+                    android:color="#00046A57"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

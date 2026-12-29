@@ -18,13 +18,16 @@
 
     <!-- Android 13+ notification controls for MediaSession -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Android 16+ Live Updates promoted status-bar chip (gracefully ignored on older versions) -->
-    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <!-- Foreground playback service and background audio reliability -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Optional user-initiated ringtone/notification assignment -->
+    <uses-permission
+        android:name="android.permission.WRITE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
 
     <!-- Optional network stream playback -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -83,6 +86,12 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <!-- Foreground export service: started ONLY when a Video/Audio tool export runs and stopped immediately on finish/cancel. -->
+        <service
+            android:name=".editor.MediaExportService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 
 </manifest>

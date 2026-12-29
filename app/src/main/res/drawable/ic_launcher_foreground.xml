@@ -1,8 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/img_veloplay_logo"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!--
+        Original VeloPlay emblem strictly inside the 66dp adaptive safe zone (x: 21..87, y: 21..87).
+        A serene Islamic crescent cradle in soft champagne gold framing a bold rounded play mark.
+    -->
+    <!-- Soft gold crescent cradling the play mark (even-odd cutout) -->
+    <path
+        android:fillColor="#FFE5C267"
+        android:fillType="evenOdd"
+        android:pathData="M54,23 C36.88,23 23,36.88 23,54 C23,71.12 36.88,85 54,85 C63.6,85 72.18,80.64 77.87,73.79 C73.71,76.39 68.79,77.9 63.52,77.9 C48.46,77.9 36.25,65.69 36.25,50.63 C36.25,38.89 43.67,28.88 54.09,25.04 C54.06,24.36 54.03,23.68 54,23 Z" />
+
+    <!-- Subtle dome finial dot in warm gold -->
+    <path
+        android:fillColor="#FFF3D98B"
+        android:pathData="M62.5,25.2 A2.9,2.9 0 1,1 62.49,25.2 Z" />
+
+    <!-- Crisp rounded play triangle nestled inside the crescent -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M50.5,40.4 L71.2,52.0 C72.9,52.95 72.9,55.05 71.2,56.0 L50.5,67.6 C48.75,68.58 46.6,67.32 46.6,65.3 L46.6,42.7 C46.6,40.68 48.75,39.42 50.5,40.4 Z" />
+</vector>

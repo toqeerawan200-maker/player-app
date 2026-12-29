@@ -2,8 +2,8 @@
     <string name="app_name">VeloPlay</string>
     <string name="nav_videos">वीडियो</string>
     <string name="nav_music">संगीत</string>
-    <string name="nav_playlists">लाइब्रेरी</string>
-    <string name="nav_tools">EQ</string>
+    <string name="nav_tools">टूल्स</string>
+    <string name="nav_eq">EQ</string>
     <string name="nav_settings">सेटिंग्स</string>
     <string name="permission_title">मीडिया लाइब्रेरी खोलें</string>
     <string name="permission_body">वीडियो, संगीत और फ़ोल्डर स्कैन करने के लिए अनुमति दें। आप बिना अनुमति के भी कोई फ़ाइल सीधे खोल सकते हैं।</string>

@@ -59,7 +59,7 @@ class PlaybackService : MediaSessionService() {
                 0,
                 Intent(this, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    putExtra(LivePillNotificationManager.EXTRA_OPEN_NOW_PLAYING, true)
+                    putExtra(EXTRA_OPEN_NOW_PLAYING, true)
                 },
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
@@ -93,7 +93,6 @@ class PlaybackService : MediaSessionService() {
         // Defer secondary crossfade ExoPlayer & notification channel creation so onCreate() returns immediately
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             if (player !== primary) return@post
-            runCatching { app.container.livePillNotificationManager.ensureChannelAsync() }
             if (crossfadePlayer == null) {
                 crossfadePlayer = runCatching {
                     val fadeRenderersFactory = DefaultRenderersFactory(this)
@@ -253,24 +252,6 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        runCatching {
-            val app = application as? VeloPlayApp
-            when (intent?.action) {
-                LivePillNotificationManager.ACTION_TOGGLE_PLAY_PAUSE -> {
-                    app?.container?.playerController?.togglePlayPause()
-                }
-                LivePillNotificationManager.ACTION_NEXT_TRACK -> {
-                    app?.container?.playerController?.next()
-                }
-                LivePillNotificationManager.ACTION_DISMISS_LIVE_PILL -> {
-                    app?.container?.livePillNotificationManager?.cancel()
-                }
-            }
-        }
-        return super.onStartCommand(intent, flags, startId)
-    }
-
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         return mediaSession
     }
@@ -279,7 +260,6 @@ class PlaybackService : MediaSessionService() {
         runCatching {
             val sessionPlayer = mediaSession?.player
             if (sessionPlayer == null || !sessionPlayer.playWhenReady || sessionPlayer.mediaItemCount == 0) {
-                (application as? VeloPlayApp)?.container?.livePillNotificationManager?.cancel()
                 stopSelf()
             }
         }
@@ -288,7 +268,6 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         val app = application as? VeloPlayApp
         runCatching { app?.container?.playerController?.onDecoderModeRequested = null }
-        runCatching { app?.container?.livePillNotificationManager?.cancel() }
         runCatching { app?.container?.playerController?.unbindLocalPlayer() }
         runCatching { app?.container?.audioFxEngine?.release() }
         runCatching { app?.container?.audioFocusManager?.abandonAnyHeldFocus() }
@@ -304,7 +283,8 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
-    private companion object {
-        const val TAG = "PlaybackService"
+    companion object {
+        private const val TAG = "PlaybackService"
+        const val EXTRA_OPEN_NOW_PLAYING = "com.example.OPEN_NOW_PLAYING"
     }
 }

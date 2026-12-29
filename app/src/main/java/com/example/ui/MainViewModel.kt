@@ -16,7 +16,7 @@ import com.example.BuildConfig
 import com.example.VeloPlayApp
 import com.example.data.local.PlaybackProgressEntity
 import com.example.data.model.AppLogoOption
-import com.example.data.model.AudioTapMode
+import com.example.data.model.AudioPlayerStyle
 import com.example.data.model.DecoderMode
 import com.example.data.model.EqualizerPreset
 import com.example.data.model.EqualizerPresets
@@ -55,6 +55,8 @@ import com.example.data.model.AccentColor
 import com.example.data.model.AppLanguage
 import com.example.data.model.FontSizeScale
 import com.example.data.model.HdrMode
+import com.example.data.model.WallpaperColorTint
+import com.example.data.model.WallpaperPattern
 import com.example.data.repository.HiddenMediaScanner
 import com.example.data.local.PlaybackHistoryEntity
 import com.example.data.local.RecycleBinEntity
@@ -77,9 +79,32 @@ import kotlinx.coroutines.withContext
 enum class AppTab {
     VIDEOS,
     MUSIC,
-    LIBRARY,
     TOOLS,
+    EQ,
     SETTINGS,
+}
+
+enum class MusicTopTab(val label: String) {
+    SONGS("Songs"),
+    ALBUMS("Albums"),
+    ARTISTS("Artists"),
+    FOLDERS("Folders"),
+    PLAYLISTS("Playlists"),
+    RECENT("Recent"),
+    FAVOURITES("Favourites"),
+    VAULT("Vault"),
+}
+
+@Immutable
+data class AudioGroupSummary(
+    val key: String,
+    val name: String,
+    val subtitle: String,
+    val items: List<MediaItemData>,
+) {
+    val count: Int get() = items.size
+    val previewUri: String? get() = items.firstOrNull()?.uri
+    val previewArtUri: String? get() = items.firstOrNull { !it.albumArtUri.isNullOrBlank() }?.albumArtUri
 }
 
 @Immutable
@@ -98,10 +123,11 @@ data class RootPlaybackSlice(
 @Immutable
 data class RootChromePrefs(
     val showTabLabels: Boolean = true,
-    val livePillEnabled: Boolean = true,
     val customVolumeHudEnabled: Boolean = true,
     val shakeToSkipEnabled: Boolean = false,
-    val appLogoOption: AppLogoOption = AppLogoOption.EMERALD_GOLD,
+    val appThemeId: String = "MADINAH_EMERALD",
+    val autoIslamicThemeEnabled: Boolean = false,
+    val dismissedIslamicSuggestionKey: String = "",
 )
 
 @Immutable
@@ -111,6 +137,8 @@ data class LibraryUiState(
     val normalVideoFolderCount: Int = 0,
     val audioTracks: List<MediaItemData> = emptyList(),
     val audioFolders: List<MediaFolder> = emptyList(),
+    val audioAlbums: List<AudioGroupSummary> = emptyList(),
+    val audioArtists: List<AudioGroupSummary> = emptyList(),
     val normalAudioFolderCount: Int = 0,
     val continueWatching: List<MediaItemData> = emptyList(),
     val recentlyPlayed: List<MediaItemData> = emptyList(),
@@ -153,6 +181,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _selectedTab = MutableStateFlow(AppTab.VIDEOS)
     val selectedTab: StateFlow<AppTab> = _selectedTab.asStateFlow()
+
+    private val _selectedMusicTab = MutableStateFlow(MusicTopTab.SONGS)
+    val selectedMusicTab: StateFlow<MusicTopTab> = _selectedMusicTab.asStateFlow()
 
     private val _rawVideos = MutableStateFlow<List<MediaItemData>>(emptyList())
     private val _rawAudio = MutableStateFlow<List<MediaItemData>>(emptyList())
@@ -212,11 +243,11 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     val useTextureView: StateFlow<Boolean> = repo.useTextureView
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    val audioTapMode: StateFlow<AudioTapMode> = repo.audioTapMode
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AudioTapMode.CLASSIC)
+    val audioPlayerStyle: StateFlow<AudioPlayerStyle> = repo.audioPlayerStyle
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AudioPlayerStyle.ALBUM_ART_CARD)
 
     val visualizerEnabled: StateFlow<Boolean> = repo.visualizerEnabled
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val visualizerStyle: StateFlow<VisualizerStyle> = repo.visualizerStyle
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), VisualizerStyle.RADIAL)
@@ -231,10 +262,11 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         .map { prefs ->
             RootChromePrefs(
                 showTabLabels = prefs.showTabLabels,
-                livePillEnabled = prefs.livePillEnabled,
                 customVolumeHudEnabled = prefs.customVolumeHudEnabled,
                 shakeToSkipEnabled = prefs.shakeToSkipEnabled,
-                appLogoOption = prefs.appLogoOption,
+                appThemeId = prefs.appThemeId,
+                autoIslamicThemeEnabled = prefs.autoIslamicThemeEnabled,
+                dismissedIslamicSuggestionKey = prefs.dismissedIslamicSuggestionKey,
             )
         }
         .distinctUntilChanged()
@@ -325,10 +357,44 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             .map { item -> tags[item.uri]?.let { t -> item.copy(title = t.title.ifBlank { item.title }, artistOrFolder = t.artist.ifBlank { item.artistOrFolder }) } ?: item }
         val visibleAudio = snapshot.audio
             .filterNot { it.isHidden || vaultUris.contains(it.uri) }
-            .map { item -> tags[item.uri]?.let { t -> item.copy(title = t.title.ifBlank { item.title }, artistOrFolder = t.artist.ifBlank { item.artistOrFolder }) } ?: item }
+            .map { item ->
+                tags[item.uri]?.let { t ->
+                    item.copy(
+                        title = t.title.ifBlank { item.title },
+                        artistOrFolder = t.artist.ifBlank { item.artistOrFolder },
+                        albumName = t.album.ifBlank { item.albumName },
+                    )
+                } ?: item
+            }
 
         val filteredVideos = applyFilterAndSort(visibleVideos, query, sort)
         val filteredAudio = applyFilterAndSort(visibleAudio, query, sort)
+
+        val audioAlbums = filteredAudio
+            .groupBy { it.albumName.trim().ifBlank { "Unknown Album" } }
+            .map { (album, list) ->
+                val leadArtist = list.firstOrNull()?.artistOrFolder?.takeIf { it.isNotBlank() } ?: "Unknown Artist"
+                AudioGroupSummary(
+                    key = "album_$album",
+                    name = album,
+                    subtitle = "$leadArtist • ${list.size} song${if (list.size != 1) "s" else ""}",
+                    items = list,
+                )
+            }
+            .sortedBy { it.name.lowercase() }
+
+        val audioArtists = filteredAudio
+            .groupBy { it.artistOrFolder.trim().ifBlank { "Unknown Artist" } }
+            .map { (artist, list) ->
+                val albumCount = list.map { it.albumName.trim().ifBlank { "Unknown Album" } }.distinct().size
+                AudioGroupSummary(
+                    key = "artist_$artist",
+                    name = artist,
+                    subtitle = "$albumCount album${if (albumCount != 1) "s" else ""} • ${list.size} song${if (list.size != 1) "s" else ""}",
+                    items = list,
+                )
+            }
+            .sortedBy { it.name.lowercase() }
 
         val normalVideoFolders = repo.scanner.groupByFolder(visibleVideos, MediaKind.VIDEO)
         val normalAudioFolders = repo.scanner.groupByFolder(visibleAudio, MediaKind.AUDIO)
@@ -388,6 +454,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             normalVideoFolderCount = normalVideoFolders.size,
             audioTracks = filteredAudio,
             audioFolders = audioFolders,
+            audioAlbums = audioAlbums,
+            audioArtists = audioArtists,
             normalAudioFolderCount = normalAudioFolders.size,
             continueWatching = continueWatching,
             recentlyPlayed = recentlyPlayed,
@@ -477,6 +545,15 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun selectTab(tab: AppTab) {
         _selectedTab.value = tab
+    }
+
+    fun selectMusicTab(tab: MusicTopTab) {
+        _selectedMusicTab.value = tab
+    }
+
+    fun openMusicVault() {
+        _selectedMusicTab.value = MusicTopTab.VAULT
+        _selectedTab.value = AppTab.MUSIC
     }
 
     fun onPermissionStatusChanged(granted: Boolean) {
@@ -782,8 +859,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { repo.setUseTextureView(useTexture) }
     }
 
-    fun setAudioTapMode(mode: AudioTapMode) {
-        viewModelScope.launch { repo.setAudioTapMode(mode) }
+    fun setAudioPlayerStyle(style: AudioPlayerStyle) {
+        viewModelScope.launch { repo.setAudioPlayerStyle(style) }
     }
 
     fun setVisualizerEnabled(enabled: Boolean) {
@@ -813,14 +890,6 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setCrossfadeDurationSec(seconds: Int) {
         viewModelScope.launch { repo.setCrossfadeDurationSec(seconds) }
-    }
-
-    fun setLivePillEnabled(enabled: Boolean) {
-        viewModelScope.launch { repo.setLivePillEnabled(enabled) }
-    }
-
-    fun setLiveUpdateNotifEnabled(enabled: Boolean) {
-        viewModelScope.launch { repo.setLiveUpdateNotifEnabled(enabled) }
     }
 
     fun setCustomVolumeHudEnabled(enabled: Boolean) {
@@ -859,6 +928,66 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setHudStyle(style: HudStyle) {
         viewModelScope.launch { repo.setHudStyle(style) }
+    }
+
+    fun setWallpaperPattern(pattern: WallpaperPattern) {
+        viewModelScope.launch { repo.setWallpaperPattern(pattern) }
+    }
+
+    fun setWallpaperIntensity(intensity: Float) {
+        viewModelScope.launch { repo.setWallpaperIntensity(intensity.coerceIn(0.02f, 0.25f)) }
+    }
+
+    fun setWallpaperColorTint(tint: WallpaperColorTint) {
+        viewModelScope.launch { repo.setWallpaperColorTint(tint) }
+    }
+
+    fun setGestureBrightnessEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setGestureBrightnessEnabled(enabled) }
+    }
+
+    fun setGestureVolumeEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setGestureVolumeEnabled(enabled) }
+    }
+
+    fun setGestureSeekEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setGestureSeekEnabled(enabled) }
+    }
+
+    fun setGesturePinchZoomEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setGesturePinchZoomEnabled(enabled) }
+    }
+
+    fun setGestureDoubleTapCenterPlayPause(enabled: Boolean) {
+        viewModelScope.launch { repo.setGestureDoubleTapCenterPlayPause(enabled) }
+    }
+
+    fun setGestureSensitivity(sensitivity: Float) {
+        viewModelScope.launch { repo.setGestureSensitivity(sensitivity.coerceIn(0.5f, 2.0f)) }
+    }
+
+    fun setRememberBrightness(enabled: Boolean) {
+        viewModelScope.launch { repo.setRememberBrightness(enabled) }
+    }
+
+    fun setSavedBrightness(brightness: Float) {
+        viewModelScope.launch { repo.setSavedBrightness(brightness) }
+    }
+
+    fun setAppThemeId(themeId: com.example.ui.theme.AppThemeId) {
+        viewModelScope.launch { repo.setAppThemeId(themeId.name) }
+    }
+
+    fun setThemeFollowSystemLightDark(follow: Boolean) {
+        viewModelScope.launch { repo.setThemeFollowSystemLightDark(follow) }
+    }
+
+    fun setAutoIslamicThemeEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setAutoIslamicThemeEnabled(enabled) }
+    }
+
+    fun dismissIslamicThemeSuggestion(key: String) {
+        viewModelScope.launch { repo.setDismissedIslamicSuggestionKey(key) }
     }
 
     fun setAppLogoOption(option: AppLogoOption) {
@@ -1168,14 +1297,6 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun canPostPromotedLiveUpdates(): Boolean {
-        return container.livePillNotificationManager.canPostPromotedNotifications()
-    }
-
-    fun openLiveUpdateSettings(context: android.content.Context): Boolean {
-        return container.livePillNotificationManager.openPromotionSettings(context)
-    }
-
     fun audioFocusStatusLabel(): String = container.audioFocusManager.statusLabel()
 
     fun setSafeMode(enabled: Boolean) {
@@ -1197,7 +1318,6 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private suspend fun applySafeModeEnabled() {
         repo.enableSafeModeAndDisableHeavyFeatures()
         container.audioFxEngine.setVisualizerEnabled(false)
-        container.livePillNotificationManager.cancel()
         val currentEq = _liveEqualizerState.value
         val safeEq = currentEq.copy(
             voiceClarity = false,
@@ -1222,7 +1342,6 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             videoCount = currentLib.videos.size,
             audioCount = currentLib.audioTracks.size,
             safeModeEnabled = safeModeEnabled.value,
-            canPostPromotedNotifications = canPostPromotedLiveUpdates(),
         )
     }
 

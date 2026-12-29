@@ -26,7 +26,6 @@ import com.example.data.repository.LibraryRepository
 import com.example.data.repository.MediaStoreScanner
 import com.example.player.AudioFocusManager
 import com.example.player.AudioFxEngine
-import com.example.player.LivePillNotificationManager
 import com.example.player.PlayerController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -53,16 +52,12 @@ class AppContainer(application: Application) {
     }
     val audioFxEngine: AudioFxEngine by lazy { AudioFxEngine() }
     val audioFocusManager: AudioFocusManager by lazy { AudioFocusManager(application) }
-    val livePillNotificationManager: LivePillNotificationManager by lazy {
-        LivePillNotificationManager(application)
-    }
     val playerController: PlayerController by lazy {
         PlayerController(
             context = application,
             repository = libraryRepository,
             audioFxEngine = audioFxEngine,
             audioFocusManager = audioFocusManager,
-            livePillNotificationManager = livePillNotificationManager,
         )
     }
 }

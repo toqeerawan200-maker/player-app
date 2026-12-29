@@ -145,7 +145,7 @@ fun VideosScreen(
                 }
             } else {
                 Image(
-                    painter = painterResource(R.drawable.img_veloplay_logo),
+                    painter = painterResource(R.drawable.ic_veloplay_mark),
                     contentDescription = "VeloPlay Logo",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -205,6 +205,7 @@ fun VideosScreen(
                 )
             }
         }
+        com.example.ui.theme.ThemedTopBarAccentRule()
 
         AnimatedVisibility(visible = showSearch) {
             OutlinedTextField(

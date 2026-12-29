@@ -19,7 +19,26 @@ enum class AccentColor(val label: String, val swatchArgb: Long) {
     TEAL("Teal", 0xFF14B8A6L),
     GOLD("Gold", 0xFFD4AF37L),
     BLUE("Blue", 0xFF3B82F6L),
+    PURPLE("Purple", 0xFF8B5CF6L),
     ROSE("Rose", 0xFFF43F5EL),
+}
+
+enum class WallpaperPattern(val label: String) {
+    NONE("None"),
+    STAR_HEXAGON("Star & Hex"),
+    ARABESQUE("Arabesque"),
+    MOSQUE_SILHOUETTE("Mosque"),
+    CRESCENT_STARS("Crescent"),
+    GRADIENT_ONLY("Gradient"),
+}
+
+enum class WallpaperColorTint(val label: String, val swatchArgb: Long) {
+    ACCENT("Accent", 0xFF10B981L),
+    GOLD("Gold", 0xFFD4AF37L),
+    EMERALD("Emerald", 0xFF059669L),
+    SAPPHIRE("Sapphire", 0xFF2563EBL),
+    AMETHYST("Amethyst", 0xFF7C3AEDL),
+    MONO("Silver", 0xFF94A3B8L),
 }
 
 enum class FontSizeScale(val label: String, val scale: Float) {
@@ -43,9 +62,12 @@ enum class HdrMode(val label: String) {
     OFF("Off"),
 }
 
-enum class AudioTapMode(val label: String) {
-    CLASSIC("Play / Pause"),
-    NEXT_PREV("Next / Prev Tap"),
+enum class AudioPlayerStyle(val label: String) {
+    ALBUM_ART_CARD("Album Art Card"),
+    ROTATING_DISC("Rotating Disc"),
+    MINIMAL("Minimal"),
+    BLURRED_ART("Blurred Art"),
+    SPECTRUM_BARS("Spectrum Bars"),
 }
 
 enum class VisualizerStyle(val label: String, val urduLabel: String) {
@@ -80,13 +102,12 @@ data class PlaybackPreferences(
     val gaplessPlayback: Boolean = true,
     val crossfadeEnabled: Boolean = false,
     val crossfadeDurationSec: Int = 4, // 1..12s
-    val livePillEnabled: Boolean = true,
-    val liveUpdateNotifEnabled: Boolean = true,
     val customVolumeHudEnabled: Boolean = true,
     val showClockInFullscreen: Boolean = false,
     val showHiddenFiles: Boolean = false,
     val decoderMode: DecoderMode = DecoderMode.AUTO,
     val hudStyle: HudStyle = HudStyle.EDGE_CAPSULE,
+    val audioPlayerStyle: AudioPlayerStyle = AudioPlayerStyle.ALBUM_ART_CARD,
     val appLogoOption: AppLogoOption = AppLogoOption.EMERALD_GOLD,
     // New M3 redesign / Language / HDR / Library preferences
     val accentColor: AccentColor = AccentColor.EMERALD,
@@ -106,6 +127,24 @@ data class PlaybackPreferences(
     val nextEpisodeAutoPlay: Boolean = true,
     val shakeToSkipEnabled: Boolean = false,
     val autoResumeOnHeadsetReconnect: Boolean = false,
+    // Islamic wallpaper settings (code-drawn cached bitmap, zero living beings / verses)
+    val wallpaperPattern: WallpaperPattern = WallpaperPattern.STAR_HEXAGON,
+    val wallpaperIntensity: Float = 0.08f,
+    val wallpaperColorTint: WallpaperColorTint = WallpaperColorTint.ACCENT,
+    // Video gesture toggles & comfort
+    val gestureBrightnessEnabled: Boolean = true,
+    val gestureVolumeEnabled: Boolean = true,
+    val gestureSeekEnabled: Boolean = true,
+    val gesturePinchZoomEnabled: Boolean = true,
+    val gestureDoubleTapCenterPlayPause: Boolean = true,
+    val gestureSensitivity: Float = 1.0f,
+    val rememberBrightness: Boolean = false,
+    val savedBrightness: Float = -1f,
+    // Full PLAYit-style theme skin system
+    val appThemeId: String = "MADINAH_EMERALD",
+    val themeFollowSystemLightDark: Boolean = false,
+    val autoIslamicThemeEnabled: Boolean = false,
+    val dismissedIslamicSuggestionKey: String = "",
 ) {
     val crossfadeDurationMs: Long get() = crossfadeDurationSec.coerceIn(1, 12) * 1000L
 }
@@ -160,6 +199,7 @@ data class MediaItemData(
     val width: Int = 0,
     val height: Int = 0,
     val albumId: Long = 0L,
+    val albumName: String = "",
     val albumArtUri: String? = null,
     val isExternal: Boolean = false,
     val isHidden: Boolean = false,
@@ -244,10 +284,64 @@ data class SubtitleSettings(
 
 @Immutable
 data class VideoFilterSettings(
-    val brightnessAdjust: Float = 0f, // -0.5 .. +0.5 overlay lift/dim
-    val warmthFilter: Float = 0f,     // 0f .. 0.42f night eye-care amber tint
+    val presetName: String = "Normal",
+    val brightnessAdjust: Float = 0f, // -0.5 .. +0.5
+    val contrast: Float = 1.0f,         // 0.5 .. 1.8
+    val saturation: Float = 1.0f,       // 0.0 .. 2.0
+    val temperature: Float = 0f,        // -0.35 (Cool) .. +0.35 (Warm)
+    val warmthFilter: Float = 0f,       // 0f .. 0.42f night eye-care amber tint
     val mirrored: Boolean = false,
+) {
+    val isCustomActive: Boolean
+        get() = presetName != "Normal" ||
+            kotlin.math.abs(brightnessAdjust) > 0.01f ||
+            kotlin.math.abs(contrast - 1f) > 0.01f ||
+            kotlin.math.abs(saturation - 1f) > 0.01f ||
+            kotlin.math.abs(temperature) > 0.01f ||
+            warmthFilter > 0.01f ||
+            mirrored
+
+    val needsGpuColorMatrix: Boolean
+        get() = kotlin.math.abs(brightnessAdjust) > 0.01f ||
+            kotlin.math.abs(contrast - 1f) > 0.01f ||
+            kotlin.math.abs(saturation - 1f) > 0.01f ||
+            kotlin.math.abs(temperature) > 0.01f ||
+            warmthFilter > 0.01f
+}
+
+@Immutable
+data class VideoFilterPreset(
+    val name: String,
+    val brightnessAdjust: Float = 0f,
+    val contrast: Float = 1.0f,
+    val saturation: Float = 1.0f,
+    val temperature: Float = 0f,
+    val warmthFilter: Float = 0f,
+    val swatchArgb: Long = 0xFF9E9E9EL,
 )
+
+object VideoFilterPresets {
+    val All = listOf(
+        VideoFilterPreset("Normal", swatchArgb = 0xFF90A4AEL),
+        VideoFilterPreset("Vivid", brightnessAdjust = 0.03f, contrast = 1.18f, saturation = 1.40f, swatchArgb = 0xFF00C853L),
+        VideoFilterPreset("Cinema", brightnessAdjust = -0.02f, contrast = 1.24f, saturation = 0.86f, temperature = 0.08f, swatchArgb = 0xFFD4AF37L),
+        VideoFilterPreset("Warm", brightnessAdjust = 0.02f, contrast = 1.06f, saturation = 1.10f, temperature = 0.22f, warmthFilter = 0.12f, swatchArgb = 0xFFFF9800L),
+        VideoFilterPreset("Cool", brightnessAdjust = 0.02f, contrast = 1.08f, saturation = 0.94f, temperature = -0.22f, swatchArgb = 0xFF29B6F6L),
+        VideoFilterPreset("B&W", brightnessAdjust = 0.02f, contrast = 1.22f, saturation = 0.0f, swatchArgb = 0xFFCFD8DCL),
+        VideoFilterPreset("HDR Pop", brightnessAdjust = 0.05f, contrast = 1.28f, saturation = 1.32f, swatchArgb = 0xFFE040FBL),
+        VideoFilterPreset("Night", brightnessAdjust = -0.14f, contrast = 0.92f, saturation = 0.86f, warmthFilter = 0.24f, swatchArgb = 0xFFFF6D00L),
+    )
+
+    fun applyTo(current: VideoFilterSettings, preset: VideoFilterPreset): VideoFilterSettings =
+        current.copy(
+            presetName = preset.name,
+            brightnessAdjust = preset.brightnessAdjust,
+            contrast = preset.contrast,
+            saturation = preset.saturation,
+            temperature = preset.temperature,
+            warmthFilter = preset.warmthFilter,
+        )
+}
 
 @Immutable
 data class EqualizerPreset(

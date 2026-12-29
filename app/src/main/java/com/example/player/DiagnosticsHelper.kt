@@ -18,7 +18,6 @@ data class DiagnosticsSnapshot(
     val deviceModel: String,
     val grantedMediaPermissions: String,
     val notificationPermissionState: String,
-    val promotedNotificationsAllowed: String,
     val media3Version: String,
     val videoCount: Int,
     val audioCount: Int,
@@ -38,7 +37,6 @@ data class DiagnosticsSnapshot(
         appendLine("Media Permissions: $grantedMediaPermissions")
         appendLine("All Files Access: ${if (allFilesAccessGranted) "Granted" else "Not granted"}")
         appendLine("Notification Permission: $notificationPermissionState")
-        appendLine("Promoted Notifications: $promotedNotificationsAllowed")
         appendLine("Media3 / ExoPlayer Version: $media3Version")
         appendLine("Library Items: $totalLibraryItems ($videoCount videos, $audioCount audio)")
         appendLine("Signing Cert SHA-256: $signingCertSha256")
@@ -79,7 +77,6 @@ object DiagnosticsHelper {
         videoCount: Int,
         audioCount: Int,
         safeModeEnabled: Boolean,
-        canPostPromotedNotifications: Boolean,
     ): DiagnosticsSnapshot {
         val mediaPerms = buildGrantedMediaPermissionsSummary(context)
         val notifPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -92,11 +89,6 @@ object DiagnosticsHelper {
             if (granted) "Granted" else "Denied"
         } else {
             "Not required (API < 33)"
-        }
-        val promotedStatus = when {
-            Build.VERSION.SDK_INT < 36 -> "Unsupported (requires Android 16+ / API 36)"
-            canPostPromotedNotifications -> "Allowed"
-            else -> "Disabled by user/system"
         }
         val versionName = runCatching { BuildConfig.VERSION_NAME }.getOrDefault("unknown")
         val versionCode = runCatching { BuildConfig.VERSION_CODE }.getOrDefault(0)
@@ -121,7 +113,6 @@ object DiagnosticsHelper {
             deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
             grantedMediaPermissions = mediaPerms,
             notificationPermissionState = notifPerm,
-            promotedNotificationsAllowed = promotedStatus,
             media3Version = media3Ver,
             videoCount = videoCount,
             audioCount = audioCount,

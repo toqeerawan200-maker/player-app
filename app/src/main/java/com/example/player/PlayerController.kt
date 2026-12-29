@@ -117,7 +117,6 @@ class PlayerController(
     private val repository: LibraryRepository,
     private val audioFxEngine: AudioFxEngine,
     private val audioFocusManager: AudioFocusManager,
-    private val livePillNotificationManager: LivePillNotificationManager,
 ) {
     private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
         if (throwable is CancellationException) return@CoroutineExceptionHandler
@@ -165,7 +164,6 @@ class PlayerController(
     private var extendWindowJob: Job? = null
     private var pendingAction: ((Player) -> Unit)? = null
     private var lastSavedPosMs: Long = -1L
-    private var lastNotifUpdateMs: Long = 0L
     @Volatile
     private var isUiVisible: Boolean = true
 
@@ -201,7 +199,6 @@ class PlayerController(
             }
             _uiState.update { it.copy(isPlaying = isPlaying, errorMessage = if (isPlaying) null else it.errorMessage) }
             if (isPlaying) startTicker() else stopTicker()
-            syncLiveNotification(force = true)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -273,7 +270,6 @@ class PlayerController(
                     )
                 }
                 maybeExtendWindow(idx)
-                syncLiveNotification(force = true)
             } catch (t: Throwable) {
                 Log.w(TAG, "onMediaItemTransition error", t)
             }
@@ -528,7 +524,6 @@ class PlayerController(
                             errorMessage = friendlyMessage,
                         )
                     }
-                    syncLiveNotification(force = true)
                 }
             } catch (t: Throwable) {
                 Log.e(TAG, "onPlayerError handler failed", t)
@@ -591,11 +586,6 @@ class PlayerController(
                 }
                 if (!prefs.crossfadeEnabled) {
                     cancelActiveCrossfade(restoreVolume = true)
-                }
-                if (!prefs.liveUpdateNotifEnabled) {
-                    livePillNotificationManager.cancel()
-                } else {
-                    syncLiveNotification(force = true)
                 }
                 runCatching { onDecoderModeRequested?.invoke(prefs.decoderMode) }
                 updateCrossfadeStatusLabel()
@@ -681,7 +671,6 @@ class PlayerController(
         cancelActiveCrossfade(restoreVolume = true)
         gapDelayJob?.cancel()
         saveCurrentProgressNow()
-        livePillNotificationManager.cancel()
         localServicePlayer = null
         crossfadePlayer = null
         _playerInstance.value = mediaController
@@ -1342,7 +1331,6 @@ class PlayerController(
             saveCurrentProgressNow()
             cancelSleepTimer()
             stopTicker()
-            livePillNotificationManager.cancel()
             fullLibraryQueue = emptyList()
             windowStartIdx = 0
             windowEndIdxExclusive = 0
@@ -1575,9 +1563,6 @@ class PlayerController(
                                 }
                             }
                         }
-                        if (now - lastNotifUpdateMs >= NOTIF_THROTTLE_MS) {
-                            syncLiveNotification(force = false)
-                        }
                         if (player.isPlaying && !healthyPlaybackMarkedForSession) {
                             val nowElapsed = SystemClock.elapsedRealtime()
                             if (continuousPlaybackStartElapsedMs == 0L) {
@@ -1748,25 +1733,6 @@ class PlayerController(
         _uiState.update { it.copy(crossfadeStatus = label) }
     }
 
-    private fun syncLiveNotification(force: Boolean) {
-        try {
-            val state = _uiState.value
-            val now = System.currentTimeMillis()
-            if (!force && now - lastNotifUpdateMs < NOTIF_THROTTLE_MS) return
-            lastNotifUpdateMs = now
-            livePillNotificationManager.update(
-                enabled = activePrefs.liveUpdateNotifEnabled && state.hasActiveMedia,
-                item = state.currentItem,
-                isPlaying = state.isPlaying,
-                positionMs = _positionState.value.positionMs,
-                durationMs = _positionState.value.durationMs.takeIf { it > 0L } ?: state.durationMs,
-                isAudioOnly = state.isAudioOnlyMode,
-            )
-        } catch (t: Throwable) {
-            Log.w(TAG, "syncLiveNotification failed", t)
-        }
-    }
-
     private fun saveCurrentProgressNow() {
         runCatching {
             val state = _uiState.value
@@ -1840,7 +1806,6 @@ class PlayerController(
         const val MAX_WINDOW_SIZE = 100
         const val WINDOW_EXTEND_THRESHOLD = 10
         const val WINDOW_EXTEND_CHUNK = 50
-        const val NOTIF_THROTTLE_MS = 1000L
         const val HEALTHY_PLAYBACK_MS = 10_000L
         const val MAX_CONSECUTIVE_ERRORS = 5
     }
