@@ -37,6 +37,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -69,6 +70,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
@@ -112,6 +114,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -132,6 +135,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -201,12 +205,16 @@ fun VideoPlayerScreen(
     seekGestureEnabled: Boolean = true,
     pinchZoomEnabled: Boolean = true,
     doubleTapCenterPlayPauseEnabled: Boolean = true,
+    doubleTapSeekEnabled: Boolean = true,
+    longPressSpeedEnabled: Boolean = true,
     gestureSensitivity: Float = 1.0f,
     rememberBrightness: Boolean = false,
     savedBrightness: Float = -1f,
     onBrightnessCommit: (Float) -> Unit = {},
     inPipMode: Boolean,
     onCycleDecoderMode: () -> Unit,
+    onCycleHdrMode: () -> Unit = {},
+    onEditVideo: () -> Unit = {},
     onShowMediaInfo: () -> Unit = {},
     onBack: () -> Unit,
     onPlayAsAudio: () -> Unit,
@@ -263,6 +271,7 @@ fun VideoPlayerScreen(
     var hudType by remember { mutableStateOf(GestureHudType.NONE) }
     var hudValue by remember { mutableFloatStateOf(0f) }
     var hudVolumePercent by remember { mutableStateOf(100) }
+    var hudTriggerTick by remember { mutableIntStateOf(0) }
     var seekPreviewMs by remember { mutableLongStateOf(0L) }
     var seekDeltaMs by remember { mutableLongStateOf(0L) }
     var activeHoldSpeed by remember { mutableFloatStateOf(2.0f) }
@@ -303,7 +312,15 @@ fun VideoPlayerScreen(
     }
 
     BackHandler {
-        if (!isScreenLocked) onBack()
+        when {
+            showMoreSheet -> showMoreSheet = false
+            showSpeedSheet -> showSpeedSheet = false
+            showSubtitleSheet -> showSubtitleSheet = false
+            showAudioTrackSheet -> showAudioTrackSheet = false
+            showFilterSheet -> showFilterSheet = false
+            controlsVisible && !isScreenLocked -> controlsVisible = false
+            !isScreenLocked -> onBack()
+        }
     }
 
     DisposableEffect(activity) {
@@ -370,13 +387,16 @@ fun VideoPlayerScreen(
         }
     }
 
-    LaunchedEffect(hudType) {
-        if (hudType == GestureHudType.DOUBLE_TAP_BACK ||
+    LaunchedEffect(hudType, hudTriggerTick) {
+        if (hudType == GestureHudType.BRIGHTNESS ||
+            hudType == GestureHudType.VOLUME ||
+            hudType == GestureHudType.SEEK ||
+            hudType == GestureHudType.DOUBLE_TAP_BACK ||
             hudType == GestureHudType.DOUBLE_TAP_FWD ||
             hudType == GestureHudType.SCREENSHOT ||
             hudType == GestureHudType.ZOOM
         ) {
-            delay(750L)
+            delay(800L)
             hudType = GestureHudType.NONE
         }
     }
@@ -547,6 +567,8 @@ fun VideoPlayerScreen(
                 seekGestureEnabled = seekGestureEnabled,
                 pinchZoomEnabled = pinchZoomEnabled,
                 doubleTapCenterPlayPauseEnabled = doubleTapCenterPlayPauseEnabled,
+                doubleTapSeekEnabled = doubleTapSeekEnabled,
+                longPressSpeedEnabled = longPressSpeedEnabled,
                 gestureSensitivity = gestureSensitivity,
                 currentZoomScale = zoomScale,
                 onToggleControls = { controlsVisible = !controlsVisible },
@@ -558,6 +580,7 @@ fun VideoPlayerScreen(
                 onBrightnessHud = { br ->
                     hudValue = br
                     hudType = GestureHudType.BRIGHTNESS
+                    hudTriggerTick++
                 },
                 onBrightnessCommit = { committed ->
                     if (rememberBrightness) {
@@ -568,14 +591,17 @@ fun VideoPlayerScreen(
                     hudVolumePercent = pct
                     hudValue = norm
                     hudType = GestureHudType.VOLUME
+                    hudTriggerTick++
                 },
                 onSeekHud = { preview, delta ->
                     seekPreviewMs = preview
                     seekDeltaMs = delta
                     hudType = GestureHudType.SEEK
+                    hudTriggerTick++
                 },
                 onDoubleTapHud = { isFwd ->
                     hudType = if (isFwd) GestureHudType.DOUBLE_TAP_FWD else GestureHudType.DOUBLE_TAP_BACK
+                    hudTriggerTick++
                 },
                 onHoldSpeedHud = { speed ->
                     activeHoldSpeed = speed
@@ -594,6 +620,7 @@ fun VideoPlayerScreen(
                         panY = (panY + dy).coerceIn(-maxPanY, maxPanY)
                     }
                     hudType = GestureHudType.ZOOM
+                    hudTriggerTick++
                 },
                 onZoomEnded = {
                     if (abs(zoomScale - 1.0f) < 0.06f) {
@@ -603,7 +630,11 @@ fun VideoPlayerScreen(
                     }
                 },
                 onGestureEnded = {
-                    hudType = GestureHudType.NONE
+                    if (hudType == GestureHudType.HOLD_FAST) {
+                        hudType = GestureHudType.NONE
+                    } else if (hudType != GestureHudType.NONE) {
+                        hudTriggerTick++
+                    }
                 },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -672,118 +703,57 @@ fun VideoPlayerScreen(
             )
         }
 
-        // Edge-Capsule Vertical HUD (Brightness on Left Edge, Volume/Boost on Right Edge)
-        AnimatedVisibility(
-            visible = hudStyle == HudStyle.EDGE_CAPSULE && hudType == GestureHudType.BRIGHTNESS && !inPipMode,
-            enter = fadeIn(tween(130)) + scaleIn(initialScale = 0.86f),
-            exit = fadeOut(tween(190)),
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .displayCutoutPadding()
-                .padding(start = 22.dp),
-        ) {
-            val brPercent = (hudValue * 100).roundToInt()
-            val brAccent = if (hudValue < 0.20f) Color(0xFFFFB74D) else MaterialTheme.colorScheme.tertiary
-            VerticalEdgeCapsuleHud(
-                icon = Icons.Rounded.BrightnessHigh,
-                label = "$brPercent%",
-                subLabel = if (hudValue < 0.20f) "NIGHT" else "BRIGHT",
-                progress = hudValue,
-                accent = brAccent,
-            )
-        }
-        AnimatedVisibility(
-            visible = hudStyle == HudStyle.EDGE_CAPSULE && hudType == GestureHudType.VOLUME && !inPipMode,
-            enter = fadeIn(tween(130)) + scaleIn(initialScale = 0.86f),
-            exit = fadeOut(tween(190)),
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .displayCutoutPadding()
-                .padding(end = 22.dp),
-        ) {
-            val isTurbo = hudVolumePercent > 100
-            val accent = when {
-                hudVolumePercent >= 201 -> MaterialTheme.colorScheme.error
-                isTurbo -> MaterialTheme.colorScheme.primary
-                else -> MaterialTheme.colorScheme.secondary
-            }
-            VerticalEdgeCapsuleHud(
-                icon = if (isTurbo) Icons.Rounded.Bolt else Icons.AutoMirrored.Rounded.VolumeUp,
-                label = "$hudVolumePercent%",
-                subLabel = if (isTurbo) "BOOST" else "VOL",
-                progress = hudValue,
-                accent = accent,
-                isTurbo = isTurbo,
-                tickMarkFraction = 1f / 3f,
-            )
-        }
-
-        // Speed / Seek / Zoom / Screenshot / Minimal Pill / Classic Center HUD
-        val showPrimaryHud = !inPipMode && when (hudType) {
-            GestureHudType.HOLD_FAST, GestureHudType.SEEK, GestureHudType.ZOOM, GestureHudType.SCREENSHOT -> true
-            GestureHudType.BRIGHTNESS, GestureHudType.VOLUME -> hudStyle != HudStyle.EDGE_CAPSULE
-            else -> false
-        }
+        // Single thick, rounded horizontal centre indicator for Brightness / Volume (+ Boost) / Seek / Zoom / Screenshot
+        val showPrimaryHud = !inPipMode && hudType != GestureHudType.NONE &&
+            hudType != GestureHudType.DOUBLE_TAP_BACK && hudType != GestureHudType.DOUBLE_TAP_FWD
         AnimatedVisibility(
             visible = showPrimaryHud,
-            enter = fadeIn(animationSpec = tween(140)) + scaleIn(
-                initialScale = 0.86f,
+            enter = fadeIn(animationSpec = tween(120)) + scaleIn(
+                initialScale = 0.90f,
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioMediumBouncy,
                     stiffness = Spring.StiffnessMedium,
                 ),
             ),
-            exit = fadeOut(animationSpec = tween(170)) + scaleOut(
-                targetScale = 0.90f,
-                animationSpec = tween(170),
+            exit = fadeOut(animationSpec = tween(220)) + scaleOut(
+                targetScale = 0.92f,
+                animationSpec = tween(200),
             ),
             modifier = Modifier.align(
-                if (hudType == GestureHudType.HOLD_FAST || hudStyle == HudStyle.MINIMAL_PILL &&
-                    (hudType == GestureHudType.BRIGHTNESS || hudType == GestureHudType.VOLUME)
-                ) Alignment.TopCenter else Alignment.Center,
+                if (hudType == GestureHudType.HOLD_FAST) Alignment.TopCenter else Alignment.Center,
             ),
         ) {
             when (hudType) {
-                GestureHudType.BRIGHTNESS -> if (hudStyle == HudStyle.MINIMAL_PILL) {
-                    MinimalPillHud(
+                GestureHudType.BRIGHTNESS -> {
+                    val brPercent = (hudValue * 100).roundToInt().coerceIn(0, 100)
+                    val brAccent = if (hudValue < 0.20f) Color(0xFFFFB74D) else MaterialTheme.colorScheme.tertiary
+                    CentreMeterHud(
                         icon = Icons.Rounded.BrightnessHigh,
-                        label = "${(hudValue * 100).roundToInt()}%",
+                        label = "$brPercent%",
                         progress = hudValue,
-                        accent = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.displayCutoutPadding().statusBarsPadding().padding(top = 24.dp),
-                    )
-                } else {
-                    GestureMeterHud(
-                        icon = Icons.Rounded.BrightnessHigh,
-                        label = "${(hudValue * 100).roundToInt()}%",
-                        progress = hudValue,
-                        accent = MaterialTheme.colorScheme.tertiary,
+                        accent = brAccent,
                     )
                 }
                 GestureHudType.VOLUME -> {
                     val isTurbo = hudVolumePercent > 100
                     val accent = when {
-                        hudVolumePercent >= 250 -> MaterialTheme.colorScheme.error
-                        isTurbo -> MaterialTheme.colorScheme.primary
-                        else -> MaterialTheme.colorScheme.secondary
+                        hudVolumePercent >= 201 -> MaterialTheme.colorScheme.error
+                        isTurbo -> MaterialTheme.colorScheme.secondary
+                        else -> MaterialTheme.colorScheme.primary
                     }
-                    val label = if (isTurbo) "BOOST $hudVolumePercent%" else "$hudVolumePercent%"
-                    if (hudStyle == HudStyle.MINIMAL_PILL) {
-                        MinimalPillHud(
-                            icon = if (isTurbo) Icons.Rounded.Bolt else Icons.AutoMirrored.Rounded.VolumeUp,
-                            label = label,
-                            progress = hudValue,
-                            accent = accent,
-                            modifier = Modifier.displayCutoutPadding().statusBarsPadding().padding(top = 24.dp),
-                        )
-                    } else {
-                        GestureMeterHud(
-                            icon = if (isTurbo) Icons.Rounded.Bolt else Icons.AutoMirrored.Rounded.VolumeUp,
-                            label = label,
-                            progress = hudValue,
-                            accent = accent,
-                        )
-                    }
+                    val label = if (isTurbo) "$hudVolumePercent%" else "$hudVolumePercent%"
+                    CentreMeterHud(
+                        icon = when {
+                            isTurbo -> Icons.Rounded.Bolt
+                            hudVolumePercent <= 0 -> Icons.AutoMirrored.Rounded.VolumeOff
+                            else -> Icons.AutoMirrored.Rounded.VolumeUp
+                        },
+                        label = label,
+                        progress = hudValue,
+                        accent = accent,
+                        boostMarkerFraction = 1f / 3f,
+                        isBoost = isTurbo,
+                    )
                 }
                 GestureHudType.HOLD_FAST -> SpeedOverlayPill(
                     activeSpeed = activeHoldSpeed,
@@ -794,21 +764,34 @@ fun VideoPlayerScreen(
                 )
                 GestureHudType.SEEK -> Surface(
                     color = Color.Black.copy(alpha = 0.80f),
-                    shape = RoundedCornerShape(18.dp),
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(22.dp),
+                    shadowElevation = 10.dp,
                     border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
+                        modifier = Modifier.padding(horizontal = 26.dp, vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(formatDuration(seekPreviewMs), style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = formatDuration(seekPreviewMs),
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                        )
                         val sign = if (seekDeltaMs >= 0) "+" else "-"
-                        Text("$sign${formatDuration(abs(seekDeltaMs))}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = "$sign${formatDuration(abs(seekDeltaMs))}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 }
                 GestureHudType.ZOOM -> Surface(
                     color = Color.Black.copy(alpha = 0.80f),
-                    shape = RoundedCornerShape(18.dp),
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(22.dp),
                     border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.50f)),
                 ) {
                     Row(
@@ -838,7 +821,12 @@ fun VideoPlayerScreen(
                         }
                     }
                 }
-                GestureHudType.SCREENSHOT -> GestureMeterHud(Icons.Rounded.CameraAlt, "Saved!", 1f, MaterialTheme.colorScheme.secondary)
+                GestureHudType.SCREENSHOT -> CentreMeterHud(
+                    icon = Icons.Rounded.CameraAlt,
+                    label = "Saved",
+                    progress = 1f,
+                    accent = MaterialTheme.colorScheme.secondary,
+                )
                 else -> Unit
             }
         }
@@ -916,8 +904,8 @@ fun VideoPlayerScreen(
                         ),
                     ),
             ) {
-                // Top Bar with smooth fade + downward scale anchor
-                Row(
+                // Top Bar (MX Player / KMPlayer style): adapts trailing action count to available width
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
@@ -938,177 +926,128 @@ fun VideoPlayerScreen(
                         )
                         .displayCutoutPadding()
                         .statusBarsPadding()
-                        .padding(start = 10.dp, end = 10.dp, top = 14.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .padding(start = 6.dp, end = 6.dp, top = 12.dp, bottom = 6.dp),
                 ) {
-                    Surface(
-                        onClick = onBack,
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.44f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("video_back_btn"),
+                    val isWideTopBar = maxWidth >= 480.dp
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.cd_back), tint = Color.White)
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("video_back_btn"),
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.cd_back),
+                                tint = Color.White,
+                            )
                         }
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = playbackState.currentItem?.title.orEmpty(),
                             style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
                             color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 6.dp),
                         )
-                        val infoParts = buildList {
-                            playbackState.currentItem?.resolutionLabel?.let(::add)
-                            if (playbackState.isCurrentVideoHdr) {
-                                add(playbackState.hdrFormatLabel ?: "HDR")
-                            }
-                            if (useTextureView) add("TEX")
-                            add(playbackState.aspectMode.label)
-                            if (volumeBoostPercent > 100) add("BOOST $volumeBoostPercent%")
+                        val decLabel = when (decoderMode) {
+                            DecoderMode.AUTO -> "HW+"
+                            DecoderMode.HARDWARE -> "HW"
+                            DecoderMode.SOFTWARE -> "SW"
                         }
-                        Text(
-                            text = infoParts.joinToString(" • "),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (volumeBoostPercent > 100) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    // Interactive HW+ / HW / SW Decoder Badge
-                    val decLabel = when (decoderMode) {
-                        DecoderMode.AUTO -> "HW+"
-                        DecoderMode.HARDWARE -> "HW"
-                        DecoderMode.SOFTWARE -> "SW"
-                    }
-                    Surface(
-                        onClick = onCycleDecoderMode,
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (decoderMode == DecoderMode.SOFTWARE) {
-                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f)
-                        } else Color.Black.copy(alpha = 0.48f),
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            if (decoderMode == DecoderMode.SOFTWARE) MaterialTheme.colorScheme.secondary
-                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("video_decoder_toggle_btn"),
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 10.dp),
-                        ) {
-                            Text(
-                                text = decLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (decoderMode == DecoderMode.SOFTWARE) {
-                                    MaterialTheme.colorScheme.secondary
-                                } else MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                    }
-                    if (showClockInFullscreen && clockText.isNotEmpty()) {
                         Surface(
-                            color = Color.White.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.padding(end = 4.dp),
+                            onClick = onCycleDecoderMode,
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (decoderMode == DecoderMode.SOFTWARE) {
+                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f)
+                            } else Color.Black.copy(alpha = 0.48f),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (decoderMode == DecoderMode.SOFTWARE) MaterialTheme.colorScheme.secondary
+                                else MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .padding(vertical = 8.dp)
+                                .testTag("video_decoder_toggle_btn"),
                         ) {
-                            Text(
-                                text = clockText,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 9.dp),
+                            ) {
+                                Text(
+                                    text = decLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (decoderMode == DecoderMode.SOFTWARE) {
+                                        MaterialTheme.colorScheme.secondary
+                                    } else MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
-                    }
-                    Surface(
-                        onClick = onOpenProAudio,
-                        shape = CircleShape,
-                        color = if (volumeBoostPercent > 100) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
-                        } else Color.Black.copy(alpha = 0.44f),
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            if (volumeBoostPercent > 100) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                            else Color.White.copy(alpha = 0.14f),
-                        ),
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("video_eq_btn"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        if (isWideTopBar) {
+                            IconButton(
+                                onClick = onOpenProAudio,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("video_eq_btn"),
+                            ) {
+                                Icon(
+                                    imageVector = if (volumeBoostPercent > 100) Icons.Rounded.Bolt else Icons.Rounded.Equalizer,
+                                    contentDescription = "Equalizer & Boost",
+                                    tint = if (volumeBoostPercent > 100) MaterialTheme.colorScheme.secondary else Color.White,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { showSubtitleSheet = true },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("video_subtitles_btn"),
+                        ) {
                             Icon(
-                                imageVector = if (volumeBoostPercent > 100) Icons.Rounded.Bolt else Icons.Rounded.Equalizer,
-                                contentDescription = "300% Boost & EQ",
-                                tint = if (volumeBoostPercent > 100) MaterialTheme.colorScheme.primary else Color.White,
+                                Icons.Rounded.Subtitles,
+                                contentDescription = stringResource(R.string.cd_subtitles),
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp),
                             )
                         }
-                    }
-                    Surface(
-                        onClick = { showSubtitleSheet = true },
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.44f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("video_subtitles_btn"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Subtitles, stringResource(R.string.cd_subtitles), tint = Color.White)
+                        if (isWideTopBar) {
+                            IconButton(
+                                onClick = { showAudioTrackSheet = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("video_audio_track_btn"),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Audiotrack,
+                                    contentDescription = "Audio track",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
                         }
-                    }
-                    Surface(
-                        onClick = onPlayAsAudio,
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.44f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("video_play_as_audio_btn"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Headphones, stringResource(R.string.action_play_as_audio), tint = Color.White)
-                        }
-                    }
-                    Surface(
-                        onClick = onShowMediaInfo,
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.44f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("video_info_btn"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Info, stringResource(R.string.label_media_info), tint = Color.White)
-                        }
-                    }
-                    Surface(
-                        onClick = onEnterPip,
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.44f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("video_pip_btn"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.PictureInPictureAlt, stringResource(R.string.cd_pip), tint = Color.White)
+                        IconButton(
+                            onClick = { showMoreSheet = true },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("video_top_more_btn"),
+                        ) {
+                            Icon(
+                                Icons.Rounded.MoreVert,
+                                contentDescription = "More controls",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp),
+                            )
                         }
                     }
                 }
@@ -1192,18 +1131,30 @@ fun VideoPlayerScreen(
                         onSeekTo = onSeekTo,
                     )
 
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(6.dp))
 
-                    // MX-style compact bottom transport row directly under seek bar
+                    // Single clean MX-style bottom row: Lock | Prev  Play/Pause  Next | Rotate  More
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconButton(
+                            onClick = { isScreenLocked = true },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("video_lock_btn"),
+                        ) {
+                            Icon(
+                                Icons.Rounded.LockOpen,
+                                contentDescription = stringResource(R.string.cd_lock_screen),
+                                tint = Color.White,
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        IconButton(
                             onClick = onPrevious,
                             modifier = Modifier
-                                .size(52.dp)
+                                .size(48.dp)
                                 .testTag("video_prev_btn"),
                         ) {
                             Icon(
@@ -1213,7 +1164,7 @@ fun VideoPlayerScreen(
                                 modifier = Modifier.size(30.dp),
                             )
                         }
-                        Spacer(Modifier.width(20.dp))
+                        Spacer(Modifier.width(10.dp))
                         val activeTheme = com.example.ui.theme.LocalAppTheme.current
                         val playShape = com.example.ui.theme.themedControlShape(activeTheme)
                         val isGoldOutline = activeTheme.videoControlStyle == com.example.ui.theme.VideoControlStyle.GOLD_OUTLINE
@@ -1233,7 +1184,7 @@ fun VideoPlayerScreen(
                             },
                             shadowElevation = 6.dp,
                             modifier = Modifier
-                                .size(56.dp)
+                                .size(60.dp)
                                 .testTag("video_play_pause_btn"),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -1241,15 +1192,15 @@ fun VideoPlayerScreen(
                                     imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     contentDescription = stringResource(R.string.cd_play_pause),
                                     tint = if (isGoldOutline) activeTheme.accentSecondary else activeTheme.colors.onPrimary,
-                                    modifier = Modifier.size(32.dp),
+                                    modifier = Modifier.size(34.dp),
                                 )
                             }
                         }
-                        Spacer(Modifier.width(20.dp))
+                        Spacer(Modifier.width(10.dp))
                         IconButton(
                             onClick = onNext,
                             modifier = Modifier
-                                .size(52.dp)
+                                .size(48.dp)
                                 .testTag("video_next_btn"),
                         ) {
                             Icon(
@@ -1259,61 +1210,7 @@ fun VideoPlayerScreen(
                                 modifier = Modifier.size(30.dp),
                             )
                         }
-                    }
-
-                    Spacer(Modifier.height(6.dp))
-
-                    // Tidy scrollable row: Speed, Lock, Rotate, Aspect, Audio Track, Loop/A-B, Screenshot, More
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Surface(
-                            onClick = { showSpeedSheet = true },
-                            color = Color.White.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(14.dp),
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                if (abs(playbackState.playbackSpeed - 1f) > 0.01f) {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
-                                } else Color.White.copy(alpha = 0.2f),
-                            ),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("video_speed_btn"),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Speed,
-                                    contentDescription = stringResource(R.string.cd_speed),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    text = formatSpeedLabel(playbackState.playbackSpeed),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (abs(playbackState.playbackSpeed - 1f) > 0.01f) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else Color.White,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = { isScreenLocked = true },
-                            modifier = Modifier.size(48.dp).testTag("video_lock_btn"),
-                        ) {
-                            Icon(Icons.Rounded.LockOpen, stringResource(R.string.cd_lock_screen), tint = Color.White)
-                        }
+                        Spacer(Modifier.weight(1f))
                         IconButton(
                             onClick = {
                                 isLandscapeLocked = !isLandscapeLocked
@@ -1323,7 +1220,9 @@ fun VideoPlayerScreen(
                                     ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                                 }
                             },
-                            modifier = Modifier.size(48.dp).testTag("video_rotate_btn"),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("video_rotate_btn"),
                         ) {
                             Icon(
                                 imageVector = if (isLandscapeLocked) Icons.Rounded.ScreenLockRotation else Icons.Rounded.ScreenRotation,
@@ -1332,57 +1231,16 @@ fun VideoPlayerScreen(
                             )
                         }
                         IconButton(
-                            onClick = onCycleAspect,
-                            modifier = Modifier.size(48.dp).testTag("video_aspect_btn"),
-                        ) {
-                            Icon(Icons.Rounded.AspectRatio, "Aspect ratio", tint = Color.White)
-                        }
-                        IconButton(
-                            onClick = { showAudioTrackSheet = true },
-                            modifier = Modifier.size(48.dp).testTag("video_audio_track_btn"),
-                        ) {
-                            Icon(Icons.Rounded.Audiotrack, "Audio track", tint = Color.White)
-                        }
-                        IconButton(
-                            onClick = onSetAbLoop,
-                            modifier = Modifier.size(48.dp).testTag("video_loop_btn"),
-                        ) {
-                            Icon(
-                                Icons.Rounded.Loop,
-                                contentDescription = "A-B loop",
-                                tint = if (playbackState.abStartMs != null) MaterialTheme.colorScheme.secondary else Color.White,
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                captureVideoScreenshot(
-                                    context = context,
-                                    playerView = playerViewRef,
-                                    videoTitle = playbackState.currentItem?.title ?: "veloplay",
-                                ) { msg ->
-                                    hudType = GestureHudType.SCREENSHOT
-                                    onScreenshotResult(msg)
-                                }
-                            },
-                            modifier = Modifier.size(48.dp).testTag("video_screenshot_btn"),
-                        ) {
-                            Icon(Icons.Rounded.CameraAlt, "Take screenshot", tint = Color.White)
-                        }
-                        IconButton(
-                            onClick = { showFilterSheet = true },
-                            modifier = Modifier.size(48.dp).testTag("video_filter_btn"),
-                        ) {
-                            Icon(
-                                Icons.Rounded.Tune,
-                                contentDescription = "Picture filters",
-                                tint = if (playbackState.videoFilters.isCustomActive) MaterialTheme.colorScheme.primary else Color.White,
-                            )
-                        }
-                        IconButton(
                             onClick = { showMoreSheet = true },
-                            modifier = Modifier.size(48.dp).testTag("video_more_btn"),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("video_more_btn"),
                         ) {
-                            Icon(Icons.Rounded.MoreVert, "More controls", tint = Color.White)
+                            Icon(
+                                Icons.Rounded.MoreVert,
+                                contentDescription = "More controls",
+                                tint = Color.White,
+                            )
                         }
                     }
                 }
@@ -1440,18 +1298,171 @@ fun VideoPlayerScreen(
     }
 
     if (showMoreSheet) {
-        ModalBottomSheet(onDismissRequest = { showMoreSheet = false }) {
+        val decBadge = when (decoderMode) {
+            DecoderMode.AUTO -> "HW+"
+            DecoderMode.HARDWARE -> "HW"
+            DecoderMode.SOFTWARE -> "SW"
+        }
+        val sleepLabel = if (playbackState.sleepTimerRemainingSec > 0) {
+            "Sleep %02d:%02d".format(playbackState.sleepTimerRemainingSec / 60, playbackState.sleepTimerRemainingSec % 60)
+        } else "Sleep Timer"
+        val hdrShort = when (hdrMode) {
+            HdrMode.AUTO -> "HDR: Auto"
+            HdrMode.FORCE_SDR -> "HDR: SDR"
+            HdrMode.OFF -> "HDR: Off"
+        }
+        val moreTiles = listOf(
+            MoreGridItem(
+                icon = Icons.Rounded.Speed,
+                label = "Speed ${formatSpeedLabel(playbackState.playbackSpeed)}",
+                active = abs(playbackState.playbackSpeed - 1f) > 0.01f,
+                testTag = "more_tile_speed",
+            ) { showMoreSheet = false; showSpeedSheet = true },
+            MoreGridItem(
+                icon = Icons.Rounded.AspectRatio,
+                label = playbackState.aspectMode.label,
+                testTag = "more_tile_aspect",
+            ) { onCycleAspect() },
+            MoreGridItem(
+                icon = if (volumeBoostPercent > 100) Icons.Rounded.Bolt else Icons.Rounded.Equalizer,
+                label = if (volumeBoostPercent > 100) "EQ ($volumeBoostPercent%)" else "Equalizer",
+                active = volumeBoostPercent > 100,
+                testTag = "more_tile_eq",
+            ) { showMoreSheet = false; onOpenProAudio() },
+            MoreGridItem(
+                icon = Icons.Rounded.Subtitles,
+                label = "Subtitles",
+                testTag = "more_tile_subtitles",
+            ) { showMoreSheet = false; showSubtitleSheet = true },
+            MoreGridItem(
+                icon = Icons.Rounded.Audiotrack,
+                label = "Audio Track",
+                testTag = "more_tile_audio_track",
+            ) { showMoreSheet = false; showAudioTrackSheet = true },
+            MoreGridItem(
+                icon = Icons.Rounded.Headphones,
+                label = "Play as Audio",
+                testTag = "more_tile_play_as_audio",
+            ) { showMoreSheet = false; onPlayAsAudio() },
+            MoreGridItem(
+                icon = Icons.Rounded.Loop,
+                label = if (playbackState.abStartMs != null) "A-B Active" else "Loop / A-B",
+                active = playbackState.abStartMs != null,
+                testTag = "more_tile_loop",
+            ) { onSetAbLoop() },
+            MoreGridItem(
+                icon = Icons.Rounded.Bedtime,
+                label = sleepLabel,
+                active = playbackState.sleepTimerRemainingSec > 0,
+                testTag = "more_tile_sleep",
+            ) { showMoreSheet = false; onOpenSleepTimer() },
+            MoreGridItem(
+                icon = Icons.Rounded.CameraAlt,
+                label = "Screenshot",
+                testTag = "more_tile_screenshot",
+            ) {
+                showMoreSheet = false
+                captureVideoScreenshot(
+                    context = context,
+                    playerView = playerViewRef,
+                    videoTitle = playbackState.currentItem?.title ?: "veloplay",
+                ) { msg ->
+                    hudType = GestureHudType.SCREENSHOT
+                    hudTriggerTick++
+                    onScreenshotResult(msg)
+                }
+            },
+            MoreGridItem(
+                icon = Icons.Rounded.Tune,
+                label = "Picture Filters",
+                active = playbackState.videoFilters.isCustomActive,
+                testTag = "more_tile_filters",
+            ) { showMoreSheet = false; showFilterSheet = true },
+            MoreGridItem(
+                icon = Icons.Rounded.Memory,
+                label = "Decoder: $decBadge",
+                active = decoderMode == DecoderMode.SOFTWARE,
+                testTag = "more_tile_decoder",
+            ) { onCycleDecoderMode() },
+            MoreGridItem(
+                icon = Icons.Rounded.HdrOn,
+                label = hdrShort,
+                active = hdrMode == HdrMode.AUTO && playbackState.isCurrentVideoHdr,
+                testTag = "more_tile_hdr",
+            ) { onCycleHdrMode() },
+            MoreGridItem(
+                icon = Icons.Rounded.FilterNone,
+                label = "Floating",
+                testTag = "more_tile_floating",
+            ) { showMoreSheet = false; onOpenFloatingPopup() },
+            MoreGridItem(
+                icon = Icons.Rounded.PictureInPictureAlt,
+                label = "PiP",
+                testTag = "more_tile_pip",
+            ) { showMoreSheet = false; onEnterPip() },
+            MoreGridItem(
+                icon = if (playbackState.isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                label = if (playbackState.isMuted) "Unmute" else "Mute",
+                active = playbackState.isMuted,
+                testTag = "more_tile_mute",
+            ) { onToggleMute() },
+            MoreGridItem(
+                icon = Icons.Rounded.QueueMusic,
+                label = "Queue",
+                testTag = "more_tile_queue",
+            ) { showMoreSheet = false; onOpenQueue() },
+            MoreGridItem(
+                icon = Icons.Rounded.Edit,
+                label = "Edit Video",
+                testTag = "more_tile_edit",
+            ) { showMoreSheet = false; onEditVideo() },
+            MoreGridItem(
+                icon = Icons.Rounded.Info,
+                label = "Info",
+                testTag = "more_tile_info",
+            ) { showMoreSheet = false; onShowMediaInfo() },
+        )
+        ModalBottomSheet(
+            onDismissRequest = { showMoreSheet = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("More Controls", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "More",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+                moreTiles.chunked(3).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        rowItems.forEach { tile ->
+                            MoreGridTile(
+                                item = tile,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(3 - rowItems.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     OutlinedButton(
                         onClick = { onSeekBy(-33L) },
@@ -1460,9 +1471,9 @@ fun VideoPlayerScreen(
                             .heightIn(min = 48.dp)
                             .testTag("video_frame_back_btn"),
                     ) {
-                        Icon(Icons.Rounded.FastRewind, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("−1 Frame", maxLines = 1, softWrap = false)
+                        Icon(Icons.Rounded.FastRewind, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("−1 Frame", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                     OutlinedButton(
                         onClick = { onSeekBy(33L) },
@@ -1471,116 +1482,76 @@ fun VideoPlayerScreen(
                             .heightIn(min = 48.dp)
                             .testTag("video_frame_fwd_btn"),
                     ) {
-                        Text("+1 Frame", maxLines = 1, softWrap = false)
-                        Spacer(Modifier.width(4.dp))
-                        Icon(Icons.Rounded.FastForward, null, modifier = Modifier.size(18.dp))
+                        Text("+1 Frame", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Rounded.FastForward, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                 }
-                MoreActionRow(
-                    icon = Icons.Rounded.Subtitles,
-                    title = "Subtitles",
-                    subtitle = "Track selection, external file, delay & style",
-                    onClick = { showMoreSheet = false; showSubtitleSheet = true },
-                )
-                MoreActionRow(
-                    icon = Icons.Rounded.Tune,
-                    title = "Picture Filters & Color",
-                    subtitle = if (playbackState.videoFilters.isCustomActive) {
-                        "Preset: ${playbackState.videoFilters.presetName}"
-                    } else "Presets, brightness, contrast, saturation",
-                    onClick = { showMoreSheet = false; showFilterSheet = true },
-                )
-                MoreActionRow(
-                    icon = Icons.Rounded.Memory,
-                    title = "Decoder (${decoderMode.label})",
-                    subtitle = "Tap to cycle HW+ / HW / SW",
-                    onClick = { onCycleDecoderMode() },
-                )
-                MoreActionRow(
-                    icon = Icons.Rounded.HdrOn,
-                    title = "HDR Mode: ${hdrMode.label}",
-                    subtitle = "Change HDR policy in Settings > Playback",
-                    onClick = { showMoreSheet = false },
-                )
-                MoreActionRow(
-                    icon = Icons.Rounded.Equalizer,
-                    title = "300% Boost & EQ",
-                    subtitle = "Current boost: $volumeBoostPercent%",
-                    onClick = { showMoreSheet = false; onOpenProAudio() },
-                )
-                MoreActionRow(
-                    icon = Icons.Rounded.QueueMusic,
-                    title = "Playback Queue",
-                    subtitle = "${playbackState.queue.size} item${if (playbackState.queue.size != 1) "s" else ""}",
-                    onClick = { showMoreSheet = false; onOpenQueue() },
-                )
-                MoreActionRow(
-                    icon = Icons.Rounded.Bedtime,
-                    title = "Sleep Timer",
-                    subtitle = if (playbackState.sleepTimerRemainingSec > 0) {
-                        "%02d:%02d remaining".format(playbackState.sleepTimerRemainingSec / 60, playbackState.sleepTimerRemainingSec % 60)
-                    } else "Off",
-                    onClick = { showMoreSheet = false; onOpenSleepTimer() },
-                )
-                MoreActionRow(
-                    icon = Icons.Rounded.Headphones,
-                    title = "Play as Audio",
-                    subtitle = "Switch to audio player in background",
-                    onClick = { showMoreSheet = false; onPlayAsAudio() },
-                )
-                MoreActionRow(
-                    icon = Icons.Rounded.FilterNone,
-                    title = "Floating Popup Window",
-                    subtitle = "Watch while using other apps",
-                    onClick = { showMoreSheet = false; onOpenFloatingPopup() },
-                )
-                MoreActionRow(
-                    icon = Icons.Rounded.PictureInPictureAlt,
-                    title = "Picture-in-Picture",
-                    subtitle = "Minimize video into PiP",
-                    onClick = { showMoreSheet = false; onEnterPip() },
-                )
-                MoreActionRow(
-                    icon = if (playbackState.isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                    title = if (playbackState.isMuted) "Unmute Audio" else "Mute Audio",
-                    subtitle = "Toggle sound output",
-                    onClick = { onToggleMute() },
-                )
-                MoreActionRow(
-                    icon = Icons.Rounded.Info,
-                    title = "Media Info",
-                    subtitle = "Codec, resolution, size & path",
-                    onClick = { showMoreSheet = false; onShowMediaInfo() },
-                )
-                Spacer(Modifier.height(16.dp))
             }
         }
     }
 }
 
+private data class MoreGridItem(
+    val icon: ImageVector,
+    val label: String,
+    val active: Boolean = false,
+    val testTag: String,
+    val onClick: () -> Unit,
+)
+
 @Composable
-private fun MoreActionRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
+private fun MoreGridTile(
+    item: MoreGridItem,
+    modifier: Modifier = Modifier,
 ) {
+    val bgColor = if (item.active) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val contentTint = if (item.active) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val iconTint = if (item.active) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
     Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        onClick = item.onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = bgColor,
+        contentColor = contentTint,
+        modifier = modifier
+            .heightIn(min = 76.dp)
+            .testTag(item.testTag),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            Icon(
+                imageVector = item.icon,
+                contentDescription = item.label,
+                tint = iconTint,
+                modifier = Modifier.size(24.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = item.label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = contentTint,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -1648,127 +1619,82 @@ private fun captureVideoScreenshot(
 }
 
 @Composable
-private fun VerticalEdgeCapsuleHud(
+private fun CentreMeterHud(
     icon: ImageVector,
     label: String,
     progress: Float,
     accent: Color,
-    isTurbo: Boolean = false,
-    subLabel: String? = null,
-    tickMarkFraction: Float? = null,
+    boostMarkerFraction: Float? = null,
+    isBoost: Boolean = false,
 ) {
     Surface(
-        color = Color.Black.copy(alpha = 0.76f),
-        shape = RoundedCornerShape(28.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.60f)),
-        shadowElevation = 10.dp,
+        color = Color.Black.copy(alpha = 0.82f),
+        contentColor = Color.White,
+        shape = RoundedCornerShape(24.dp),
+        shadowElevation = 12.dp,
+        border = androidx.compose.foundation.BorderStroke(1.2.dp, accent.copy(alpha = 0.58f)),
     ) {
-        Column(
+        Row(
             modifier = Modifier
-                .width(62.dp)
-                .padding(vertical = 14.dp, horizontal = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .width(248.dp)
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isTurbo) accent else Color.White,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.20f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(21.dp),
                 )
-                if (!subLabel.isNullOrBlank()) {
-                    Text(
-                        text = subLabel,
-                        fontSize = 8.sp,
-                        letterSpacing = 0.5.sp,
-                        color = accent,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
             }
             Box(
                 modifier = Modifier
-                    .width(12.dp)
-                    .height(132.dp)
+                    .weight(1f)
+                    .height(12.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.BottomCenter,
+                    .background(Color.White.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.CenterStart,
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .fillMaxHeight(progress.coerceIn(0.03f, 1f))
+                        .fillMaxWidth(progress.coerceIn(0.02f, 1f))
+                        .fillMaxHeight()
                         .clip(CircleShape)
                         .background(
-                            Brush.verticalGradient(
-                                listOf(accent, accent.copy(alpha = 0.65f)),
+                            Brush.horizontalGradient(
+                                listOf(accent.copy(alpha = 0.82f), accent),
                             ),
                         ),
                 )
-                // Crisp 100% threshold tick mark for volume boost separation
-                if (tickMarkFraction != null && tickMarkFraction in 0.05f..0.95f) {
+                if (boostMarkerFraction != null && boostMarkerFraction in 0.05f..0.95f) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = (132f * tickMarkFraction).dp)
-                            .height(2.dp)
-                            .background(Color.White.copy(alpha = 0.90f)),
-                    )
+                            .fillMaxWidth(boostMarkerFraction)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(2.dp)
+                                .fillMaxHeight()
+                                .background(Color.White.copy(alpha = 0.85f)),
+                        )
+                    }
                 }
             }
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.22f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun MinimalPillHud(
-    icon: ImageVector,
-    label: String,
-    progress: Float,
-    accent: Color,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        color = Color.Black.copy(alpha = 0.78f),
-        shape = CircleShape,
-        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
-        shadowElevation = 8.dp,
-        modifier = modifier,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
-            LinearProgressIndicator(
-                progress = { progress.coerceIn(0f, 1f) },
-                color = accent,
-                trackColor = Color.White.copy(alpha = 0.22f),
-                modifier = Modifier
-                    .width(96.dp)
-                    .height(6.dp)
-                    .clip(CircleShape),
-            )
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
+                color = if (isBoost) accent else Color.White,
                 maxLines = 1,
                 softWrap = false,
             )
@@ -1826,50 +1752,6 @@ private fun DoubleTapRippleArc(
                 maxLines = 1,
                 softWrap = false,
             )
-        }
-    }
-}
-
-@Composable
-private fun GestureMeterHud(
-    icon: ImageVector,
-    label: String,
-    progress: Float,
-    accent: Color,
-) {
-    Surface(
-        color = Color.Black.copy(alpha = 0.84f),
-        shape = RoundedCornerShape(22.dp),
-        shadowElevation = 10.dp,
-        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.52f)),
-    ) {
-        Column(
-            modifier = Modifier
-                .width(184.dp)
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(26.dp))
-            }
-            Spacer(Modifier.height(10.dp))
-            LinearProgressIndicator(
-                progress = { progress.coerceIn(0f, 1f) },
-                color = accent,
-                trackColor = Color.White.copy(alpha = 0.2f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(CircleShape),
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(label, style = MaterialTheme.typography.titleSmall, color = Color.White, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -2416,6 +2298,13 @@ private fun VideoScrubberLeaf(
                         .background(Color.White.copy(alpha = 0.3f), RoundedCornerShape(2.dp)),
                 )
             }
+            val videoTheme = com.example.ui.theme.LocalAppTheme.current
+            com.example.ui.theme.ThemedLinearProgressTrack(
+                progress = displayFraction,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
+            )
             Slider(
                 value = displayFraction,
                 onValueChange = { frac ->
@@ -2428,9 +2317,9 @@ private fun VideoScrubberLeaf(
                     onSeekTo(target)
                 },
                 colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+                    thumbColor = videoTheme.seekActiveColor,
+                    activeTrackColor = Color.Transparent,
+                    inactiveTrackColor = Color.Transparent,
                 ),
                 modifier = Modifier
                     .fillMaxWidth()

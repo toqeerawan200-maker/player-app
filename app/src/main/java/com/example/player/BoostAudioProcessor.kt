@@ -39,6 +39,18 @@ class BoostAudioProcessor(
     @Volatile
     var muted: Boolean = false
 
+    @Volatile
+    var stereoBalance: Float = 0f // -1f Left .. 0f Center .. +1f Right
+
+    @Volatile
+    var monoEnabled: Boolean = false
+
+    @Volatile
+    var vocalReduceEnabled: Boolean = false
+
+    @Volatile
+    var extraLoudnessGainMb: Int = 0 // 0..1200 mB
+
     private var prevSampleL: Float = 0f
     private var prevSampleR: Float = 0f
     private var decimateCounter: Int = 0
@@ -78,8 +90,21 @@ class BoostAudioProcessor(
                 return
             }
 
+            val bal = stereoBalance.coerceIn(-1f, 1f)
+            val mono = monoEnabled
+            val vocalReduce = vocalReduceEnabled
+            val extraMb = extraLoudnessGainMb.coerceIn(0, 1200)
+
             // Fast bypass when completely neutral, still tapping PCM for real-time visualizer
-            val isNeutral = boostPercent == 100 && preampDb == 0f && replayGainDb == 0f && !nightModeEnabled && !voiceClarityEnabled
+            val isNeutral = boostPercent == 100 &&
+                preampDb == 0f &&
+                replayGainDb == 0f &&
+                extraMb == 0 &&
+                !nightModeEnabled &&
+                !voiceClarityEnabled &&
+                !mono &&
+                !vocalReduce &&
+                abs(bal) < 0.01f
             if (isNeutral) {
                 if (spectrumAnalyzer.isActive) {
                     tapNeutralSamples(inputBuffer, encoding, channelCount)
@@ -91,67 +116,138 @@ class BoostAudioProcessor(
             }
 
             val linearBoost = (boostPercent.coerceIn(0, 300) / 100f)
-            val preampGain = 10.0.pow(((preampDb.coerceIn(-12f, 12f) + replayGainDb.coerceIn(-12f, 12f)) / 20.0)).toFloat()
+            val extraLoudnessDb = extraMb / 100f
+            val preampGain = 10.0.pow(((preampDb.coerceIn(-12f, 12f) + replayGainDb.coerceIn(-12f, 12f) + extraLoudnessDb * 0.35f) / 20.0)).toFloat()
             val clarityLift = if (voiceClarityEnabled) 1.18f else 1.0f
             val totalGain = linearBoost * preampGain * clarityLift
+            val gainL = totalGain * (if (bal > 0f) (1f - bal) else 1f)
+            val gainR = totalGain * (if (bal < 0f) (1f + bal) else 1f)
             val softLimitActive = totalGain > 1.05f || nightModeEnabled
 
             when (encoding) {
                 C.ENCODING_PCM_16BIT -> {
-                    var chIdx = 0
-                    while (inputBuffer.remaining() >= 2) {
-                        val sample = inputBuffer.short / 32768f
-                        var processed = sample
-                        if (voiceClarityEnabled) {
-                            val prev = if (chIdx % channelCount == 0) prevSampleL else prevSampleR
-                            val high = processed - prev * 0.28f
-                            if (chIdx % channelCount == 0) prevSampleL = processed else prevSampleR = processed
-                            processed = high
+                    if (channelCount == 2) {
+                        while (inputBuffer.remaining() >= 4) {
+                            var sL = inputBuffer.short / 32768f
+                            var sR = inputBuffer.short / 32768f
+                            if (vocalReduce) {
+                                // Experimental center-channel cancellation (keeps stereo sides, attenuates center vocals)
+                                val side = (sL - sR) * 0.5f
+                                val mid = (sL + sR) * 0.5f
+                                sL = (side * 1.15f + mid * 0.14f)
+                                sR = (-side * 1.15f + mid * 0.14f)
+                            }
+                            if (mono) {
+                                val m = (sL + sR) * 0.5f
+                                sL = m
+                                sR = m
+                            }
+                            if (voiceClarityEnabled) {
+                                val hL = sL - prevSampleL * 0.28f
+                                val hR = sR - prevSampleR * 0.28f
+                                prevSampleL = sL
+                                prevSampleR = sR
+                                sL = hL
+                                sR = hR
+                            }
+                            sL *= gainL
+                            sR *= gainR
+                            if (nightModeEnabled) {
+                                sL = applyNightComp(sL)
+                                sR = applyNightComp(sR)
+                            }
+                            sL = if (softLimitActive) softClip(sL) else sL.coerceIn(-1f, 1f)
+                            sR = if (softLimitActive) softClip(sR) else sR.coerceIn(-1f, 1f)
+                            if (spectrumAnalyzer.isActive) {
+                                pushDecimatedSample((sL + sR) * 0.5f)
+                            }
+                            outputBuffer.putShort((sL * 32767f).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
+                            outputBuffer.putShort((sR * 32767f).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
                         }
-                        processed *= totalGain
-                        if (nightModeEnabled) {
-                            val sign = if (processed >= 0f) 1f else -1f
-                            val mag = abs(processed)
-                            processed = sign * (mag * 1.45f / (1f + mag * 0.85f))
+                    } else {
+                        var chIdx = 0
+                        while (inputBuffer.remaining() >= 2) {
+                            var processed = inputBuffer.short / 32768f
+                            if (voiceClarityEnabled) {
+                                val prev = if (chIdx % channelCount == 0) prevSampleL else prevSampleR
+                                val high = processed - prev * 0.28f
+                                if (chIdx % channelCount == 0) prevSampleL = processed else prevSampleR = processed
+                                processed = high
+                            }
+                            processed *= totalGain
+                            if (nightModeEnabled) processed = applyNightComp(processed)
+                            processed = if (softLimitActive) softClip(processed) else processed.coerceIn(-1f, 1f)
+                            if (chIdx % channelCount == 0 && spectrumAnalyzer.isActive) {
+                                pushDecimatedSample(processed)
+                            }
+                            outputBuffer.putShort((processed * 32767f).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
+                            chIdx++
                         }
-                        processed = if (softLimitActive) softClip(processed) else processed.coerceIn(-1f, 1f)
-                        if (chIdx % channelCount == 0 && spectrumAnalyzer.isActive) {
-                            pushDecimatedSample(processed)
-                        }
-                        val outShort = (processed * 32767f)
-                            .toInt()
-                            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                            .toShort()
-                        outputBuffer.putShort(outShort)
-                        chIdx++
                     }
                     while (inputBuffer.hasRemaining()) {
                         outputBuffer.put(inputBuffer.get())
                     }
                 }
                 C.ENCODING_PCM_FLOAT -> {
-                    var chIdx = 0
-                    while (inputBuffer.remaining() >= 4) {
-                        var processed = inputBuffer.float
-                        if (!processed.isFinite()) processed = 0f
-                        if (voiceClarityEnabled) {
-                            val prev = if (chIdx % channelCount == 0) prevSampleL else prevSampleR
-                            val high = processed - prev * 0.28f
-                            if (chIdx % channelCount == 0) prevSampleL = processed else prevSampleR = processed
-                            processed = high
+                    if (channelCount == 2) {
+                        while (inputBuffer.remaining() >= 8) {
+                            var sL = inputBuffer.float
+                            var sR = inputBuffer.float
+                            if (!sL.isFinite()) sL = 0f
+                            if (!sR.isFinite()) sR = 0f
+                            if (vocalReduce) {
+                                val side = (sL - sR) * 0.5f
+                                val mid = (sL + sR) * 0.5f
+                                sL = (side * 1.15f + mid * 0.14f)
+                                sR = (-side * 1.15f + mid * 0.14f)
+                            }
+                            if (mono) {
+                                val m = (sL + sR) * 0.5f
+                                sL = m
+                                sR = m
+                            }
+                            if (voiceClarityEnabled) {
+                                val hL = sL - prevSampleL * 0.28f
+                                val hR = sR - prevSampleR * 0.28f
+                                prevSampleL = sL
+                                prevSampleR = sR
+                                sL = hL
+                                sR = hR
+                            }
+                            sL *= gainL
+                            sR *= gainR
+                            if (nightModeEnabled) {
+                                sL = applyNightComp(sL)
+                                sR = applyNightComp(sR)
+                            }
+                            sL = if (softLimitActive) softClip(sL) else sL.coerceIn(-1f, 1f)
+                            sR = if (softLimitActive) softClip(sR) else sR.coerceIn(-1f, 1f)
+                            if (spectrumAnalyzer.isActive) {
+                                pushDecimatedSample((sL + sR) * 0.5f)
+                            }
+                            outputBuffer.putFloat(sL)
+                            outputBuffer.putFloat(sR)
                         }
-                        processed *= totalGain
-                        if (nightModeEnabled) {
-                            val sign = if (processed >= 0f) 1f else -1f
-                            val mag = abs(processed)
-                            processed = sign * (mag * 1.45f / (1f + mag * 0.85f))
+                    } else {
+                        var chIdx = 0
+                        while (inputBuffer.remaining() >= 4) {
+                            var processed = inputBuffer.float
+                            if (!processed.isFinite()) processed = 0f
+                            if (voiceClarityEnabled) {
+                                val prev = if (chIdx % channelCount == 0) prevSampleL else prevSampleR
+                                val high = processed - prev * 0.28f
+                                if (chIdx % channelCount == 0) prevSampleL = processed else prevSampleR = processed
+                                processed = high
+                            }
+                            processed *= totalGain
+                            if (nightModeEnabled) processed = applyNightComp(processed)
+                            processed = if (softLimitActive) softClip(processed) else processed.coerceIn(-1f, 1f)
+                            if (chIdx % channelCount == 0 && spectrumAnalyzer.isActive) {
+                                pushDecimatedSample(processed)
+                            }
+                            outputBuffer.putFloat(processed)
+                            chIdx++
                         }
-                        processed = if (softLimitActive) softClip(processed) else processed.coerceIn(-1f, 1f)
-                        if (chIdx % channelCount == 0 && spectrumAnalyzer.isActive) {
-                            pushDecimatedSample(processed)
-                        }
-                        outputBuffer.putFloat(processed)
-                        chIdx++
                     }
                     while (inputBuffer.hasRemaining()) {
                         outputBuffer.put(inputBuffer.get())
@@ -169,6 +265,12 @@ class BoostAudioProcessor(
             outputBuffer.put(inputBuffer)
             outputBuffer.flip()
         }
+    }
+
+    private fun applyNightComp(x: Float): Float {
+        val sign = if (x >= 0f) 1f else -1f
+        val mag = abs(x)
+        return sign * (mag * 1.45f / (1f + mag * 0.85f))
     }
 
     private fun tapNeutralSamples(buffer: ByteBuffer, encoding: Int, channelCount: Int) {

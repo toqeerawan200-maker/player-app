@@ -49,6 +49,9 @@ fun buildVeloTypography(
     useArabicScript: Boolean = false,
     headingFamilyOverride: FontFamily? = null,
     bodyFamilyOverride: FontFamily? = null,
+    headingWeightOverride: FontWeight? = null,
+    titleSizeSpOverride: Float = 22f,
+    labelWeightOverride: FontWeight? = null,
 ): Typography {
     val s = fontScale.scale
     val displayFamily = if (useArabicScript) NotoNaskhArabicFamily else (headingFamilyOverride ?: InterFamily)
@@ -57,47 +60,48 @@ fun buildVeloTypography(
 
     val wRegular = if (boldText) FontWeight.Medium else FontWeight.Normal
     val wMedium = if (boldText) FontWeight.SemiBold else FontWeight.Medium
-    val wSemi = if (boldText) FontWeight.Bold else FontWeight.SemiBold
-    val wBold = FontWeight.Bold
+    val wSemi = labelWeightOverride ?: if (boldText) FontWeight.Bold else FontWeight.SemiBold
+    val wBold = headingWeightOverride ?: FontWeight.Bold
+    val titleDelta = (titleSizeSpOverride - 22f).coerceIn(-3f, 6f)
 
     return Typography(
         displaySmall = TextStyle(
             fontFamily = displayFamily,
             fontWeight = wBold,
-            fontSize = (32f * s).sp,
-            lineHeight = (38f * s).sp,
+            fontSize = ((32f + titleDelta) * s).sp,
+            lineHeight = ((38f + titleDelta) * s).sp,
             letterSpacing = (-0.5).sp,
         ),
         headlineMedium = TextStyle(
             fontFamily = displayFamily,
             fontWeight = wBold,
-            fontSize = (26f * s).sp,
-            lineHeight = (32f * s).sp,
+            fontSize = ((26f + titleDelta * 0.7f) * s).sp,
+            lineHeight = ((32f + titleDelta * 0.7f) * s).sp,
             letterSpacing = (-0.3).sp,
         ),
         headlineSmall = TextStyle(
             fontFamily = displayFamily,
             fontWeight = wBold,
-            fontSize = (22f * s).sp,
-            lineHeight = (28f * s).sp,
+            fontSize = ((22f + titleDelta * 0.5f) * s).sp,
+            lineHeight = ((28f + titleDelta * 0.5f) * s).sp,
         ),
         titleLarge = TextStyle(
             fontFamily = displayFamily,
             fontWeight = wBold,
-            fontSize = (19f * s).sp,
-            lineHeight = (25f * s).sp,
+            fontSize = ((20f + titleDelta * 0.3f) * s).sp,
+            lineHeight = ((26f + titleDelta * 0.3f) * s).sp,
         ),
         titleMedium = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = wSemi,
-            fontSize = (16f * s).sp,
-            lineHeight = (22f * s).sp,
+            fontSize = (17.5f * s).sp,
+            lineHeight = (23f * s).sp,
         ),
         titleSmall = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = wSemi,
-            fontSize = (14f * s).sp,
-            lineHeight = (20f * s).sp,
+            fontSize = (15.5f * s).sp,
+            lineHeight = (21f * s).sp,
         ),
         bodyLarge = TextStyle(
             fontFamily = bodyFamily,

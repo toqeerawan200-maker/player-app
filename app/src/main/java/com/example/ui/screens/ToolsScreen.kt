@@ -381,48 +381,24 @@ fun ToolsScreen(
         ),
     )
 
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 156.dp),
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 12.dp,
-            bottom = bottomContentPadding,
-        ),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item(key = "tools_header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Tools", style = MaterialTheme.typography.headlineMedium)
-                        Text(
-                            "${videoTools.size} video • ${audioTools.size} audio • ${utilities.size} utilities",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary,
-                        )
-                    }
-                    IconButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.testTag("tools_open_settings_btn"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Open Settings",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-                ThemedTopBarAccentRule()
-            }
-        }
+    Column(modifier = modifier.fillMaxSize()) {
+        com.example.ui.theme.VeloSharedTopBar(
+            title = "Tools",
+            subtitle = "${videoTools.size} video • ${audioTools.size} audio • ${utilities.size} utilities",
+            showLogo = true,
+        )
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 156.dp),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp,
+                bottom = bottomContentPadding,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
 
         if (showConverterCard || conversionState !is ConversionUiState.Idle) {
             item(key = "inline_converter", span = { GridItemSpan(maxLineSpan) }, contentType = "converter") {
@@ -458,6 +434,7 @@ fun ToolsScreen(
         items(utilities, key = { it.id }, contentType = { "tool_tile" }) { tool ->
             ToolTileCard(tool)
         }
+    }
     }
 
     if (showSpeedPitchSheet) {
@@ -592,20 +569,25 @@ private fun ToolSectionHeader(title: String, subtitle: String) {
             .fillMaxWidth()
             .padding(top = 8.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = title,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
+        Spacer(Modifier.weight(1f))
         Text(
             text = subtitle,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
     }
 }
@@ -613,15 +595,10 @@ private fun ToolSectionHeader(title: String, subtitle: String) {
 @Composable
 private fun ToolTileCard(tool: ToolTile) {
     val activeTheme = LocalAppTheme.current
-    Surface(
-        color = activeTheme.cardColor,
-        shape = RoundedCornerShape(activeTheme.shapes.cardCornerDp),
-        border = themedCardBorder(activeTheme),
-        shadowElevation = activeTheme.shapes.cardElevationDp,
+    com.example.ui.theme.ThemedSurfaceCard(
+        onClick = tool.onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(activeTheme.shapes.cardCornerDp))
-            .clickable(onClick = tool.onClick)
             .testTag("tool_tile_${tool.id}"),
     ) {
         Column(
@@ -633,29 +610,25 @@ private fun ToolTileCard(tool: ToolTile) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(tool.container),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = tool.icon,
-                        contentDescription = null,
-                        tint = tool.tint,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
+                com.example.ui.theme.ThemedIconBadge(
+                    icon = tool.icon,
+                    tint = tool.tint,
+                    badgeSize = 42.dp,
+                    iconSize = 22.dp,
+                )
                 tool.badge?.let { badge ->
+                    Spacer(Modifier.width(6.dp))
                     Surface(
                         color = tool.container,
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(activeTheme.shapes.chipCornerDp.coerceAtMost(12.dp)),
                     ) {
                         Text(
                             text = badge,
                             style = MaterialTheme.typography.labelSmall,
                             color = tool.tint,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         )
                     }
@@ -665,7 +638,7 @@ private fun ToolTileCard(tool: ToolTile) {
                 Text(
                     text = tool.title,
                     style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(

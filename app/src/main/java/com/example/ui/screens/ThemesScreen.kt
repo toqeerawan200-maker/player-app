@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -135,13 +138,16 @@ fun ThemesScreen(
         modifier = modifier
             .fillMaxSize()
             .background(activeTheme.colors.background)
-            .statusBarsPadding(),
+            .displayCutoutPadding()
+            .statusBarsPadding()
+            .navigationBarsPadding(),
     ) {
         // Top Bar
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 56.dp)
                 .padding(horizontal = 8.dp, vertical = 6.dp),
         ) {
             IconButton(
@@ -192,6 +198,8 @@ fun ThemesScreen(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = activeTheme.colors.onPrimaryContainer,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
@@ -217,6 +225,7 @@ fun ThemesScreen(
                     Surface(
                         shape = RoundedCornerShape(activeTheme.shapes.cardCornerDp),
                         color = activeTheme.cardColor,
+                        contentColor = activeTheme.colors.onSurface,
                         border = themedCardBorder(activeTheme),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -267,6 +276,7 @@ fun ThemesScreen(
                 Surface(
                     shape = RoundedCornerShape(activeTheme.shapes.cardCornerDp),
                     color = activeTheme.cardColor,
+                    contentColor = activeTheme.colors.onSurface,
                     border = themedCardBorder(activeTheme),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -435,6 +445,7 @@ private fun ThemePreviewCard(
     Surface(
         shape = cardShape,
         color = activeTheme.cardColor,
+        contentColor = activeTheme.colors.onSurface,
         border = border,
         shadowElevation = if (isSelected) 4.dp else 1.dp,
         modifier = Modifier
@@ -496,6 +507,7 @@ private fun ThemePreviewCard(
                     Surface(
                         shape = RoundedCornerShape((previewTheme.shapes.cardCornerDp * 0.65f).coerceIn(6.dp, 14.dp)),
                         color = previewTheme.cardColor,
+                        contentColor = previewTheme.colors.onSurface,
                         border = when (previewTheme.cardStyle) {
                             CardStyle.ORNATE -> BorderStroke(1.dp, previewTheme.accentSecondary.copy(alpha = 0.7f))
                             CardStyle.GLASS -> BorderStroke(1.dp, previewTheme.colors.primary.copy(alpha = 0.55f))
@@ -596,6 +608,7 @@ private fun ThemePreviewCard(
                             Surface(
                                 shape = CircleShape,
                                 color = previewTheme.navBarColor,
+                                contentColor = previewTheme.colors.onSurface,
                                 border = BorderStroke(0.7.dp, previewTheme.cardBorderColor.copy(alpha = 0.7f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -619,6 +632,18 @@ private fun ThemePreviewCard(
                                         .background(previewTheme.cardBorderColor),
                                 )
                                 MiniNavDots(previewTheme, pillHighlight = false)
+                            }
+                        }
+                        NavBarStyle.CURVED_TOP -> {
+                            Surface(
+                                shape = com.example.ui.theme.CurvedTopBarShape(14f),
+                                color = previewTheme.navBarColor,
+                                contentColor = previewTheme.colors.onSurface,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(20.dp),
+                            ) {
+                                MiniNavDots(previewTheme, pillHighlight = true)
                             }
                         }
                         NavBarStyle.ICON_ONLY_GLOW -> {
@@ -1028,8 +1053,8 @@ private fun LiveThemePreviewBanner(theme: AppTheme) {
                     }
                     Spacer(Modifier.weight(1f))
                     Text(
-                        text = "${theme.cardStyle.name} • ${theme.controlShapeStyle.name} • ${theme.videoControlStyle.name.replace('_', ' ')}",
-                        fontSize = 9.sp,
+                        text = "${theme.navStyle.name.replace('_', ' ')} • ${theme.cardStyle.name} • ${theme.listItemStyle.name.replace('_', ' ')}",
+                        fontSize = 8.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = theme.colors.onSurfaceVariant,
                         maxLines = 1,

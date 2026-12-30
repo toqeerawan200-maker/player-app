@@ -14,6 +14,7 @@ import com.example.data.model.AccentColor
 import com.example.data.model.AppLanguage
 import com.example.data.model.AppLogoOption
 import com.example.data.model.AudioPlayerStyle
+import com.example.data.model.CustomEqPreset
 import com.example.data.model.DecoderMode
 import com.example.data.model.EqualizerPresets
 import com.example.data.model.EqualizerUiState
@@ -88,6 +89,13 @@ class SettingsStore(private val context: Context) {
         val VOICE_CLARITY = booleanPreferencesKey("voice_clarity")
         val NIGHT_MODE = booleanPreferencesKey("night_mode")
         val VOLUME_BOOST = intPreferencesKey("volume_boost_pct")
+        val EQ_STEREO_BALANCE = floatPreferencesKey("eq_stereo_balance")
+        val EQ_MONO_ENABLED = booleanPreferencesKey("eq_mono_enabled")
+        val EQ_VOCAL_REDUCE = booleanPreferencesKey("eq_vocal_reduce")
+        val EQ_LOUDNESS_GAIN_MB = intPreferencesKey("eq_loudness_gain_mb")
+        val EQ_PER_MEDIA_MEMORY = booleanPreferencesKey("eq_per_media_memory")
+        val EQ_CUSTOM_PRESETS_JSON = stringPreferencesKey("eq_custom_presets_json")
+        val EQ_MEDIA_MEMORY_JSON = stringPreferencesKey("eq_media_memory_json")
         val SAFE_MODE_ENABLED = booleanPreferencesKey("safe_mode_enabled")
         val LAST_SUCCESSFUL_PLAYBACK_MS = longPreferencesKey("last_successful_playback_ms")
         val DEVELOPER_OPTIONS_UNLOCKED = booleanPreferencesKey("developer_options_unlocked")
@@ -103,6 +111,8 @@ class SettingsStore(private val context: Context) {
         val GESTURE_SEEK_ENABLED = booleanPreferencesKey("gesture_seek_enabled")
         val GESTURE_PINCH_ZOOM_ENABLED = booleanPreferencesKey("gesture_pinch_zoom_enabled")
         val GESTURE_DOUBLE_TAP_CENTER_PP = booleanPreferencesKey("gesture_double_tap_center_pp")
+        val GESTURE_DOUBLE_TAP_SEEK_ENABLED = booleanPreferencesKey("gesture_double_tap_seek_enabled")
+        val GESTURE_LONG_PRESS_SPEED_ENABLED = booleanPreferencesKey("gesture_long_press_speed_enabled")
         val GESTURE_SENSITIVITY = floatPreferencesKey("gesture_sensitivity")
         val REMEMBER_BRIGHTNESS = booleanPreferencesKey("remember_brightness")
         val SAVED_BRIGHTNESS = floatPreferencesKey("saved_brightness")
@@ -241,6 +251,8 @@ class SettingsStore(private val context: Context) {
             gestureSeekEnabled = prefs[Keys.GESTURE_SEEK_ENABLED] ?: true,
             gesturePinchZoomEnabled = prefs[Keys.GESTURE_PINCH_ZOOM_ENABLED] ?: true,
             gestureDoubleTapCenterPlayPause = prefs[Keys.GESTURE_DOUBLE_TAP_CENTER_PP] ?: true,
+            gestureDoubleTapSeekEnabled = prefs[Keys.GESTURE_DOUBLE_TAP_SEEK_ENABLED] ?: true,
+            gestureLongPressSpeedEnabled = prefs[Keys.GESTURE_LONG_PRESS_SPEED_ENABLED] ?: true,
             gestureSensitivity = (prefs[Keys.GESTURE_SENSITIVITY] ?: 1.0f).coerceIn(0.5f, 2.0f),
             rememberBrightness = prefs[Keys.REMEMBER_BRIGHTNESS] ?: false,
             savedBrightness = prefs[Keys.SAVED_BRIGHTNESS] ?: -1f,
@@ -288,7 +300,20 @@ class SettingsStore(private val context: Context) {
             voiceClarity = prefs[Keys.VOICE_CLARITY] ?: false,
             nightMode = prefs[Keys.NIGHT_MODE] ?: false,
             volumeBoostPercent = (prefs[Keys.VOLUME_BOOST] ?: 100).coerceIn(0, 300),
+            stereoBalance = (prefs[Keys.EQ_STEREO_BALANCE] ?: 0f).coerceIn(-1f, 1f),
+            monoEnabled = prefs[Keys.EQ_MONO_ENABLED] ?: false,
+            vocalReduceEnabled = prefs[Keys.EQ_VOCAL_REDUCE] ?: false,
+            loudnessEnhancerGainMb = (prefs[Keys.EQ_LOUDNESS_GAIN_MB] ?: 0).coerceIn(0, 1200),
+            perMediaMemoryEnabled = prefs[Keys.EQ_PER_MEDIA_MEMORY] ?: false,
         )
+    }
+
+    val customEqPresets: Flow<List<CustomEqPreset>> = context.veloDataStore.data.map { prefs ->
+        parseCustomEqPresetsJson(prefs[Keys.EQ_CUSTOM_PRESETS_JSON].orEmpty())
+    }
+
+    val perMediaEqMemory: Flow<Map<String, String>> = context.veloDataStore.data.map { prefs ->
+        parsePerMediaEqJson(prefs[Keys.EQ_MEDIA_MEMORY_JSON].orEmpty())
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
@@ -487,7 +512,97 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.VOICE_CLARITY] = state.voiceClarity
             prefs[Keys.NIGHT_MODE] = state.nightMode
             prefs[Keys.VOLUME_BOOST] = state.volumeBoostPercent.coerceIn(0, 300)
+            prefs[Keys.EQ_STEREO_BALANCE] = state.stereoBalance.coerceIn(-1f, 1f)
+            prefs[Keys.EQ_MONO_ENABLED] = state.monoEnabled
+            prefs[Keys.EQ_VOCAL_REDUCE] = state.vocalReduceEnabled
+            prefs[Keys.EQ_LOUDNESS_GAIN_MB] = state.loudnessEnhancerGainMb.coerceIn(0, 1200)
+            prefs[Keys.EQ_PER_MEDIA_MEMORY] = state.perMediaMemoryEnabled
         }
+    }
+
+    suspend fun saveCustomEqPresets(presets: List<CustomEqPreset>) {
+        val arr = org.json.JSONArray()
+        presets.take(40).forEach { p ->
+            val obj = org.json.JSONObject()
+            obj.put("id", p.id)
+            obj.put("name", p.name)
+            obj.put("bands", p.bandLevelsDb.joinToString(","))
+            obj.put("bass", p.bassBoost)
+            obj.put("virt", p.virtualizer)
+            obj.put("preamp", p.preampDb.toDouble())
+            obj.put("reverb", p.reverbPreset.name)
+            obj.put("loudnessMb", p.loudnessEnhancerGainMb)
+            obj.put("balance", p.stereoBalance.toDouble())
+            obj.put("mono", p.monoEnabled)
+            obj.put("vocalReduce", p.vocalReduceEnabled)
+            arr.put(obj)
+        }
+        context.veloDataStore.edit { it[Keys.EQ_CUSTOM_PRESETS_JSON] = arr.toString() }
+    }
+
+    suspend fun savePerMediaEqMemoryEntry(key: String, presetNameOrBands: String) {
+        if (key.isBlank()) return
+        context.veloDataStore.edit { prefs ->
+            val map = parsePerMediaEqJson(prefs[Keys.EQ_MEDIA_MEMORY_JSON].orEmpty()).toMutableMap()
+            map[key] = presetNameOrBands
+            // Cap size cleanly so DataStore never grows unbounded
+            while (map.size > 120) {
+                val firstKey = map.keys.firstOrNull() ?: break
+                map.remove(firstKey)
+            }
+            val obj = org.json.JSONObject()
+            map.forEach { (k, v) -> obj.put(k, v) }
+            prefs[Keys.EQ_MEDIA_MEMORY_JSON] = obj.toString()
+        }
+    }
+
+    private fun parseCustomEqPresetsJson(raw: String): List<CustomEqPreset> {
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val bands = o.optString("bands")
+                        .split(",")
+                        .mapNotNull { it.toFloatOrNull() }
+                        .takeIf { it.size == EqualizerPresets.BandCount }
+                        ?: List(EqualizerPresets.BandCount) { 0f }
+                    val rev = runCatching {
+                        ReverbPreset.valueOf(o.optString("reverb", ReverbPreset.NONE.name))
+                    }.getOrDefault(ReverbPreset.NONE)
+                    add(
+                        CustomEqPreset(
+                            id = o.optString("id", "custom_$i"),
+                            name = o.optString("name", "Custom ${i + 1}"),
+                            bandLevelsDb = bands,
+                            bassBoost = o.optInt("bass", 0).coerceIn(0, 1000),
+                            virtualizer = o.optInt("virt", 0).coerceIn(0, 1000),
+                            preampDb = o.optDouble("preamp", 0.0).toFloat().coerceIn(-12f, 12f),
+                            reverbPreset = rev,
+                            loudnessEnhancerGainMb = o.optInt("loudnessMb", 0).coerceIn(0, 1200),
+                            stereoBalance = o.optDouble("balance", 0.0).toFloat().coerceIn(-1f, 1f),
+                            monoEnabled = o.optBoolean("mono", false),
+                            vocalReduceEnabled = o.optBoolean("vocalReduce", false),
+                        ),
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun parsePerMediaEqJson(raw: String): Map<String, String> {
+        if (raw.isBlank()) return emptyMap()
+        return runCatching {
+            val obj = org.json.JSONObject(raw)
+            val map = LinkedHashMap<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                map[k] = obj.optString(k)
+            }
+            map
+        }.getOrDefault(emptyMap())
     }
 
     suspend fun getLastSuccessfulPlaybackMs(): Long {
@@ -554,6 +669,14 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setGestureDoubleTapCenterPlayPause(enabled: Boolean) {
         context.veloDataStore.edit { it[Keys.GESTURE_DOUBLE_TAP_CENTER_PP] = enabled }
+    }
+
+    suspend fun setGestureDoubleTapSeekEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.GESTURE_DOUBLE_TAP_SEEK_ENABLED] = enabled }
+    }
+
+    suspend fun setGestureLongPressSpeedEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.GESTURE_LONG_PRESS_SPEED_ENABLED] = enabled }
     }
 
     suspend fun setGestureSensitivity(sensitivity: Float) {

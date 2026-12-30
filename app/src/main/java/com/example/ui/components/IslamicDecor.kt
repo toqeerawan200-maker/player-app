@@ -164,7 +164,7 @@ fun VeloAtmosphereBackground(
                     width = targetW,
                     height = targetH,
                     pattern = pattern,
-                    intensity = intensity.coerceIn(0.02f, 0.30f),
+                    intensity = intensity.coerceIn(0.02f, 0.12f),
                     bgTopArgb = bgTop,
                     bgMidArgb = bgMid,
                     bgBotArgb = bgBot,
@@ -803,13 +803,13 @@ fun BrandSplashScreen(
     LaunchedEffect(Unit) { started = true }
 
     val scale by animateFloatAsState(
-        targetValue = if (started) 1f else 0.80f,
-        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+        targetValue = if (started) 1f else 0.84f,
+        animationSpec = tween(durationMillis = (theme.motionDurationMs * 2).coerceIn(280, 460), easing = FastOutSlowInEasing),
         label = "splash_scale",
     )
     val contentAlpha by animateFloatAsState(
         targetValue = if (started) 1f else 0f,
-        animationSpec = tween(durationMillis = 380),
+        animationSpec = tween(durationMillis = theme.motionDurationMs.coerceIn(180, 360)),
         label = "splash_alpha",
     )
 
@@ -817,6 +817,7 @@ fun BrandSplashScreen(
         0.587f * theme.splashTopColor.green +
         0.114f * theme.splashTopColor.blue)
     val titleColor = if (topLum > 0.58f) theme.colors.onBackground else Color.White
+    val frameShape = RoundedCornerShape(theme.shapes.cardCornerDp.coerceIn(8.dp, 32.dp))
 
     Box(
         modifier = modifier
@@ -839,40 +840,42 @@ fun BrandSplashScreen(
                 .alpha(contentAlpha),
         ) {
             Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(116.dp)
-                    .clip(RoundedCornerShape(28.dp))
+                    .size(138.dp)
+                    .clip(frameShape)
+                    .background(theme.splashBottomColor.copy(alpha = 0.28f))
                     .border(
-                        width = 1.5.dp,
+                        width = theme.shapes.cardBorderWidthDp.coerceAtLeast(1.2.dp),
                         color = theme.splashAccentColor.copy(alpha = 0.65f),
-                        shape = RoundedCornerShape(28.dp),
+                        shape = frameShape,
                     ),
             ) {
-                Image(
-                    painter = painterResource(R.drawable.ic_veloplay_mark),
-                    contentDescription = "VeloPlay Logo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+                com.example.ui.theme.ThemeVectorIllustration(
+                    style = theme.illustrationStyle,
+                    primaryColor = theme.splashAccentColor,
+                    secondaryColor = titleColor.copy(alpha = 0.72f),
+                    size = 112.dp,
                 )
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(22.dp))
             Text(
                 text = "VeloPlay",
                 style = MaterialTheme.typography.displaySmall,
                 color = titleColor,
-                fontWeight = FontWeight.Bold,
+                fontWeight = theme.typeTokens.headingWeight,
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 text = theme.name,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.titleSmall,
                 color = theme.splashAccentColor,
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "HD Video & Audio Player",
                 style = MaterialTheme.typography.labelSmall,
-                color = titleColor.copy(alpha = 0.62f),
+                color = titleColor.copy(alpha = 0.72f),
             )
         }
     }

@@ -102,6 +102,8 @@ class LibraryRepository(
     val hasVaultPin: Flow<Boolean> = settings.hasVaultPin
     val vaultBiometricEnabled: Flow<Boolean> = settings.vaultBiometricEnabled
     val equalizerState: Flow<EqualizerUiState> = settings.equalizerState
+    val customEqPresets: Flow<List<com.example.data.model.CustomEqPreset>> = settings.customEqPresets
+    val perMediaEqMemory: Flow<Map<String, String>> = settings.perMediaEqMemory
     val safeModeEnabled: Flow<Boolean> = settings.safeModeEnabled
     val lastSuccessfulPlaybackMs: Flow<Long> = settings.lastSuccessfulPlaybackMs
     val recycleBinItems: Flow<List<RecycleBinEntity>> = dao.observeRecycleBin()
@@ -256,6 +258,8 @@ class LibraryRepository(
     suspend fun setGestureSeekEnabled(enabled: Boolean) = settings.setGestureSeekEnabled(enabled)
     suspend fun setGesturePinchZoomEnabled(enabled: Boolean) = settings.setGesturePinchZoomEnabled(enabled)
     suspend fun setGestureDoubleTapCenterPlayPause(enabled: Boolean) = settings.setGestureDoubleTapCenterPlayPause(enabled)
+    suspend fun setGestureDoubleTapSeekEnabled(enabled: Boolean) = settings.setGestureDoubleTapSeekEnabled(enabled)
+    suspend fun setGestureLongPressSpeedEnabled(enabled: Boolean) = settings.setGestureLongPressSpeedEnabled(enabled)
     suspend fun setGestureSensitivity(sensitivity: Float) = settings.setGestureSensitivity(sensitivity)
     suspend fun setRememberBrightness(enabled: Boolean) = settings.setRememberBrightness(enabled)
     suspend fun setSavedBrightness(brightness: Float) = settings.setSavedBrightness(brightness)
@@ -269,6 +273,8 @@ class LibraryRepository(
     suspend fun verifyVaultPin(pin: String): Boolean = settings.verifyVaultPin(pin)
     suspend fun clearVaultPin() = settings.clearVaultPin()
     suspend fun saveEqualizer(state: EqualizerUiState) = settings.saveEqualizer(state)
+    suspend fun saveCustomEqPresets(presets: List<com.example.data.model.CustomEqPreset>) = settings.saveCustomEqPresets(presets)
+    suspend fun savePerMediaEqMemoryEntry(key: String, presetNameOrBands: String) = settings.savePerMediaEqMemoryEntry(key, presetNameOrBands)
     suspend fun getLastSuccessfulPlaybackMs(): Long = settings.getLastSuccessfulPlaybackMs()
     suspend fun setLastSuccessfulPlaybackMs(timestampMs: Long) = settings.setLastSuccessfulPlaybackMs(timestampMs)
     suspend fun setSafeModeEnabled(enabled: Boolean) = settings.setSafeModeEnabled(enabled)

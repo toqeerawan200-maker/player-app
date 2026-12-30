@@ -179,6 +179,10 @@ class AudioFxEngine(
         boostProcessor.replayGainDb = if (replayGainEnabled) state.replayGainDb.coerceIn(-12f, 12f) else 0f
         boostProcessor.nightModeEnabled = state.nightMode
         boostProcessor.voiceClarityEnabled = state.voiceClarity
+        boostProcessor.stereoBalance = state.stereoBalance.coerceIn(-1f, 1f)
+        boostProcessor.monoEnabled = state.monoEnabled
+        boostProcessor.vocalReduceEnabled = state.enabled && state.vocalReduceEnabled
+        boostProcessor.extraLoudnessGainMb = if (state.enabled) state.loudnessEnhancerGainMb.coerceIn(0, 1200) else 0
 
         fxExecutor.execute {
             runCatching { applyHardwareEffects(state) }
@@ -231,10 +235,11 @@ class AudioFxEngine(
         }
         runCatching {
             val boostOver100 = (state.volumeBoostPercent - 100).coerceIn(0, 200)
-            if (boostOver100 > 0) {
+            val manualGainMb = if (state.enabled) state.loudnessEnhancerGainMb.coerceIn(0, 1200) else 0
+            val combinedGainMb = (boostOver100 * 6 + manualGainMb).coerceIn(0, 1600)
+            if (combinedGainMb > 0) {
                 ensureLoudnessEnhancer(sessionId)?.let { le ->
-                    val gainMb = (boostOver100 * 6).coerceIn(0, 1200)
-                    le.setTargetGain(gainMb)
+                    le.setTargetGain(combinedGainMb)
                     le.enabled = true
                 }
             } else {

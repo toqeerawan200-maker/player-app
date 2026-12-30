@@ -178,6 +178,18 @@ fun AudioPlayerSheet(
     val item = playbackState.currentItem ?: return
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val activeTheme = LocalAppTheme.current
+    val themeDefaultStyle = remember(activeTheme.nowPlayingLayout) {
+        when (activeTheme.nowPlayingLayout) {
+            com.example.ui.theme.NowPlayingLayoutStyle.ART_CARD -> AudioPlayerStyle.ALBUM_ART_CARD
+            com.example.ui.theme.NowPlayingLayoutStyle.DISC -> AudioPlayerStyle.ROTATING_DISC
+            com.example.ui.theme.NowPlayingLayoutStyle.MINIMAL -> AudioPlayerStyle.MINIMAL
+            com.example.ui.theme.NowPlayingLayoutStyle.BLURRED_ART_CACHED -> AudioPlayerStyle.BLURRED_ART
+        }
+    }
+    var sessionStyleOverride by remember(activeTheme.id) { mutableStateOf<AudioPlayerStyle?>(null) }
+    val effectivePlayerStyle = sessionStyleOverride ?: themeDefaultStyle
+
     var showLyricsOverlay by remember(item.uri) { mutableStateOf(false) }
     var showStylePicker by remember { mutableStateOf(false) }
     var tapBadgeText by remember { mutableStateOf<String?>(null) }
@@ -193,9 +205,9 @@ fun AudioPlayerSheet(
     }
 
     // One-shot low-res cached blurred album art bitmap ONLY when BLURRED_ART style is active
-    var blurredArtBitmap by remember(item.uri, playerStyle) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(item.uri, item.albumArtUri, playerStyle) {
-        if (playerStyle != AudioPlayerStyle.BLURRED_ART) {
+    var blurredArtBitmap by remember(item.uri, effectivePlayerStyle) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(item.uri, item.albumArtUri, effectivePlayerStyle) {
+        if (effectivePlayerStyle != AudioPlayerStyle.BLURRED_ART) {
             blurredArtBitmap = null
             return@LaunchedEffect
         }
@@ -228,7 +240,7 @@ fun AudioPlayerSheet(
     ) {
         // One-shot cached blurred art full-bleed backdrop for BLURRED_ART style
         val bgArt = blurredArtBitmap
-        if (playerStyle == AudioPlayerStyle.BLURRED_ART && bgArt != null) {
+        if (effectivePlayerStyle == AudioPlayerStyle.BLURRED_ART && bgArt != null) {
             Image(
                 bitmap = bgArt,
                 contentDescription = null,
@@ -248,7 +260,7 @@ fun AudioPlayerSheet(
                         ),
                     ),
             )
-        } else if (playerStyle != AudioPlayerStyle.MINIMAL) {
+        } else if (effectivePlayerStyle != AudioPlayerStyle.MINIMAL) {
             IslamicPatternOverlay(
                 color = MaterialTheme.colorScheme.primary,
                 alpha = 0.055f,
@@ -279,7 +291,7 @@ fun AudioPlayerSheet(
                     Icon(
                         Icons.Rounded.KeyboardArrowDown,
                         contentDescription = stringResource(R.string.cd_back),
-                        tint = if (playerStyle == AudioPlayerStyle.BLURRED_ART && bgArt != null) Color.White else MaterialTheme.colorScheme.onBackground,
+                        tint = if (effectivePlayerStyle == AudioPlayerStyle.BLURRED_ART && bgArt != null) Color.White else MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.size(30.dp),
                     )
                 }
@@ -297,7 +309,7 @@ fun AudioPlayerSheet(
                         style = MaterialTheme.typography.labelMedium,
                         color = when {
                             volumeBoostPercent > 100 -> MaterialTheme.colorScheme.primary
-                            playerStyle == AudioPlayerStyle.BLURRED_ART && bgArt != null -> Color.White.copy(alpha = 0.8f)
+                            effectivePlayerStyle == AudioPlayerStyle.BLURRED_ART && bgArt != null -> Color.White.copy(alpha = 0.8f)
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
                         maxLines = 1,
@@ -310,7 +322,7 @@ fun AudioPlayerSheet(
                         contentDescription = "Mute",
                         tint = when {
                             playbackState.isMuted -> MaterialTheme.colorScheme.error
-                            playerStyle == AudioPlayerStyle.BLURRED_ART && bgArt != null -> Color.White
+                            effectivePlayerStyle == AudioPlayerStyle.BLURRED_ART && bgArt != null -> Color.White
                             else -> MaterialTheme.colorScheme.onBackground
                         },
                     )
@@ -319,7 +331,7 @@ fun AudioPlayerSheet(
                     Icon(
                         Icons.Rounded.QueueMusic,
                         stringResource(R.string.cd_queue),
-                        tint = if (playerStyle == AudioPlayerStyle.BLURRED_ART && bgArt != null) Color.White else MaterialTheme.colorScheme.onBackground,
+                        tint = if (effectivePlayerStyle == AudioPlayerStyle.BLURRED_ART && bgArt != null) Color.White else MaterialTheme.colorScheme.onBackground,
                     )
                 }
             }
@@ -335,7 +347,7 @@ fun AudioPlayerSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (playerStyle == AudioPlayerStyle.MINIMAL) 180.dp else 290.dp)
+                    .height(if (effectivePlayerStyle == AudioPlayerStyle.MINIMAL) 180.dp else 290.dp)
                     .pointerInput(Unit) {
                         detectTapGestures(
                             onTap = {
@@ -417,12 +429,13 @@ fun AudioPlayerSheet(
                         )
                     }
                 } else {
-                    when (playerStyle) {
+                    when (effectivePlayerStyle) {
                         AudioPlayerStyle.ALBUM_ART_CARD -> {
+                            val artCorner = activeTheme.shapes.cardCornerDp.coerceIn(6.dp, 32.dp)
                             Surface(
-                                shape = RoundedCornerShape(28.dp),
+                                shape = RoundedCornerShape(artCorner),
                                 shadowElevation = 14.dp,
-                                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                                border = com.example.ui.theme.themedCardBorder(activeTheme),
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier
                                     .fillMaxWidth(0.76f)
@@ -430,7 +443,7 @@ fun AudioPlayerSheet(
                             ) {
                                 MediaThumbnail(
                                     item = item,
-                                    cornerRadius = 28.dp,
+                                    cornerRadius = artCorner,
                                     showDurationBadge = false,
                                     modifier = Modifier.fillMaxSize(),
                                 )
@@ -455,6 +468,7 @@ fun AudioPlayerSheet(
                             }
                         }
                         AudioPlayerStyle.MINIMAL -> {
+                            val minCorner = activeTheme.shapes.cardCornerDp.coerceIn(4.dp, 20.dp)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -463,14 +477,15 @@ fun AudioPlayerSheet(
                                 horizontalArrangement = Arrangement.spacedBy(18.dp),
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(20.dp),
-                                    shadowElevation = 6.dp,
+                                    shape = RoundedCornerShape(minCorner),
+                                    shadowElevation = 4.dp,
+                                    border = com.example.ui.theme.themedCardBorder(activeTheme),
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     modifier = Modifier.size(104.dp),
                                 ) {
                                     MediaThumbnail(
                                         item = item,
-                                        cornerRadius = 20.dp,
+                                        cornerRadius = minCorner,
                                         showDurationBadge = false,
                                         modifier = Modifier.fillMaxSize(),
                                     )
@@ -495,10 +510,11 @@ fun AudioPlayerSheet(
                             }
                         }
                         AudioPlayerStyle.BLURRED_ART -> {
+                            val blurCorner = activeTheme.shapes.cardCornerDp.coerceIn(10.dp, 30.dp)
                             Surface(
-                                shape = RoundedCornerShape(26.dp),
+                                shape = RoundedCornerShape(blurCorner),
                                 shadowElevation = 18.dp,
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                                border = BorderStroke(1.dp, activeTheme.colors.primary.copy(alpha = 0.42f)),
                                 color = Color.Black.copy(alpha = 0.3f),
                                 modifier = Modifier
                                     .fillMaxWidth(0.74f)
@@ -506,7 +522,7 @@ fun AudioPlayerSheet(
                             ) {
                                 MediaThumbnail(
                                     item = item,
-                                    cornerRadius = 26.dp,
+                                    cornerRadius = blurCorner,
                                     showDurationBadge = false,
                                     modifier = Modifier.fillMaxSize(),
                                 )
@@ -533,6 +549,7 @@ fun AudioPlayerSheet(
                                 Surface(
                                     shape = RoundedCornerShape(22.dp),
                                     color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.8f),
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -601,7 +618,7 @@ fun AudioPlayerSheet(
                 }
             }
 
-            if (visualizerEnabled && playerStyle != AudioPlayerStyle.SPECTRUM_BARS && playerStyle != AudioPlayerStyle.ROTATING_DISC) {
+            if (visualizerEnabled && effectivePlayerStyle != AudioPlayerStyle.SPECTRUM_BARS && effectivePlayerStyle != AudioPlayerStyle.ROTATING_DISC) {
                 val stripStyle = if (visualizerStyle == VisualizerStyle.RADIAL) {
                     VisualizerStyle.MIRROR_WAVE
                 } else {
@@ -615,6 +632,7 @@ fun AudioPlayerSheet(
                     },
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     border = BorderStroke(
                         width = 1.dp,
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.34f),
@@ -646,7 +664,7 @@ fun AudioPlayerSheet(
             Spacer(Modifier.weight(0.35f))
 
             // Track info + Favorite (hidden title duplication in MINIMAL)
-            val contentTint = if (playerStyle == AudioPlayerStyle.BLURRED_ART && bgArt != null) {
+            val contentTint = if (effectivePlayerStyle == AudioPlayerStyle.BLURRED_ART && bgArt != null) {
                 Color.White
             } else {
                 MaterialTheme.colorScheme.onBackground
@@ -656,7 +674,7 @@ fun AudioPlayerSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    if (playerStyle != AudioPlayerStyle.MINIMAL) {
+                    if (effectivePlayerStyle != AudioPlayerStyle.MINIMAL) {
                         Text(
                             text = item.title,
                             style = MaterialTheme.typography.headlineSmall,
@@ -854,18 +872,17 @@ fun AudioPlayerSheet(
                 Text("Player Style", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(4.dp))
                 AudioPlayerStyle.entries.forEach { style ->
-                    val selected = style == playerStyle
+                    val selected = style == effectivePlayerStyle
                     Surface(
                         onClick = {
+                            sessionStyleOverride = style
                             onSelectPlayerStyle(style)
                             showStylePicker = false
                         },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(
-                            1.dp,
-                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                        ),
+                        shape = RoundedCornerShape(activeTheme.shapes.cardCornerDp.coerceAtMost(20.dp)),
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else com.example.ui.theme.themedCardContainerColor(activeTheme),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = com.example.ui.theme.themedCardBorder(activeTheme, highlighted = selected),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 52.dp)
@@ -1091,6 +1108,7 @@ private fun AudioLyricsOverlayLeaf(
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(24.dp),
         border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
         modifier = Modifier.fillMaxSize(),
@@ -1162,24 +1180,37 @@ private fun AudioScrubberLeaf(
     val maxDur = totalDurationMs.coerceAtLeast(1L).toFloat()
     val displayPosMs = if (sliderDragging) dragPos.toLong() else positionState.positionMs
 
-    Slider(
-        value = displayPosMs.toFloat().coerceIn(0f, maxDur),
-        onValueChange = {
-            sliderDragging = true
-            dragPos = it
-        },
-        onValueChangeFinished = {
-            sliderDragging = false
-            onSeekTo(dragPos.toLong())
-        },
-        valueRange = 0f..maxDur,
-        colors = SliderDefaults.colors(
-            thumbColor = LocalAppTheme.current.seekActiveColor,
-            activeTrackColor = LocalAppTheme.current.seekActiveColor,
-            inactiveTrackColor = LocalAppTheme.current.cardBorderColor.copy(alpha = 0.65f),
-        ),
+    val theme = LocalAppTheme.current
+    val progressFrac = (displayPosMs.toFloat() / maxDur).coerceIn(0f, 1f)
+    Box(
         modifier = Modifier.fillMaxWidth(),
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        com.example.ui.theme.ThemedLinearProgressTrack(
+            progress = progressFrac,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp),
+        )
+        Slider(
+            value = displayPosMs.toFloat().coerceIn(0f, maxDur),
+            onValueChange = {
+                sliderDragging = true
+                dragPos = it
+            },
+            onValueChangeFinished = {
+                sliderDragging = false
+                onSeekTo(dragPos.toLong())
+            },
+            valueRange = 0f..maxDur,
+            colors = SliderDefaults.colors(
+                thumbColor = theme.seekActiveColor,
+                activeTrackColor = Color.Transparent,
+                inactiveTrackColor = Color.Transparent,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
     Row(modifier = Modifier.fillMaxWidth()) {
         Text(formatDuration(displayPosMs), style = MaterialTheme.typography.labelMedium, color = labelColor)
         Spacer(Modifier.weight(1f))

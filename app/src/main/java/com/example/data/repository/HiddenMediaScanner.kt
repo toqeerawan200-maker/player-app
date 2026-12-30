@@ -289,7 +289,11 @@ object HiddenMediaScanner {
         return MediaItemData(
             id = uriString.hashCode().toLong(),
             uri = uriString,
-            title = file.nameWithoutExtension.ifBlank { file.name },
+            title = MediaMetadataSanitizer.cleanTitle(
+                rawTitle = null,
+                displayName = file.name,
+                fallback = file.name,
+            ),
             artistOrFolder = folderName,
             folderName = folderName,
             folderPath = folderPath,
@@ -328,5 +332,14 @@ object HiddenMediaScanner {
         } else {
             "u:$decodedUri"
         }
+    }
+
+    /**
+     * Secondary deduplication key based on media kind, exact byte size, and rounded duration (in seconds).
+     * Returns null when size or duration is unknown.
+     */
+    fun contentSignatureKey(item: MediaItemData): String? {
+        if (item.sizeBytes <= 0L || item.durationMs <= 0L) return null
+        return "sd:${item.kind.name}|${item.sizeBytes}|${item.durationMs / 1000L}"
     }
 }

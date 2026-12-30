@@ -9,6 +9,7 @@ import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.LruCache
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -36,8 +37,12 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 data class DecodedPcm(
@@ -50,34 +55,380 @@ data class DecodedPcm(
 @OptIn(UnstableApi::class)
 object AudioEditorEngine {
 
+    private val waveformCache = LruCache<String, List<Float>>(16)
+
     /**
-     * Generates a lightweight normalized waveform bar list (0f..1f) for trim handle UI.
+     * Generates and caches a normalized waveform bar list (0f..1f) for trim/selection UI.
      */
     suspend fun loadWaveformBars(
         context: Context,
         sourceUri: Uri,
-        barCount: Int = 80,
+        barCount: Int = 120,
     ): List<Float> = withContext(Dispatchers.IO) {
-        val pcm = runCatching { decodeToPcm(context, sourceUri, 0L, 180_000L, maxSamples = 600_000) }.getOrNull()
+        val key = "${sourceUri}_$barCount"
+        waveformCache.get(key)?.let { return@withContext it }
+        val pcm = runCatching { decodeToPcm(context, sourceUri, 0L, 240_000L, maxSamples = 900_000) }.getOrNull()
             ?: return@withContext List(barCount) { 0.25f + ((it * 19) % 50) / 100f }
-        if (pcm.samples.isEmpty()) return@withContext List(barCount) { 0.2f }
-        val chunk = (pcm.samples.size / barCount).coerceAtLeast(1)
-        val raw = FloatArray(barCount)
+        val peaks = computeWaveformPeaks(pcm.samples, barCount)
+        waveformCache.put(key, peaks)
+        peaks
+    }
+
+    fun computeWaveformPeaks(samples: ShortArray, barCount: Int = 120): List<Float> {
+        val safeBars = barCount.coerceIn(24, 512)
+        if (samples.isEmpty()) return List(safeBars) { 0.12f }
+        val chunk = (samples.size / safeBars).coerceAtLeast(1)
+        val raw = FloatArray(safeBars)
         var maxPeak = 1f
-        for (i in 0 until barCount) {
+        for (i in 0 until safeBars) {
             val from = i * chunk
-            val to = minOf(pcm.samples.size, from + chunk)
+            val to = minOf(samples.size, from + chunk)
             var peak = 0
+            val stride = maxOf(1, (to - from) / 120)
             var j = from
             while (j < to) {
-                val v = abs(pcm.samples[j].toInt())
+                val v = abs(samples[j].toInt())
                 if (v > peak) peak = v
-                j += maxOf(1, (to - from) / 120)
+                j += stride
             }
             raw[i] = peak.toFloat()
             if (raw[i] > maxPeak) maxPeak = raw[i]
         }
-        raw.map { (it / maxPeak).coerceIn(0.08f, 1f) }
+        return raw.map { (it / maxPeak).coerceIn(0.06f, 1f) }
+    }
+
+    fun clearWaveformCache() {
+        waveformCache.evictAll()
+    }
+
+    suspend fun decodeEditablePcm(
+        context: Context,
+        sourceUri: Uri,
+        maxSamples: Int = 16_000_000,
+    ): Result<DecodedPcm> = withContext(Dispatchers.IO) {
+        runCatching {
+            currentCoroutineContext().ensureActive()
+            val pcm = decodeToPcm(context, sourceUri, 0L, Long.MAX_VALUE, maxSamples = maxSamples)
+            require(pcm.samples.isNotEmpty()) { "Could not decode audio samples from this file." }
+            pcm
+        }
+    }
+
+    fun msToFrameAlignedIndex(ms: Long, pcm: DecodedPcm): Int {
+        val ch = pcm.channelCount.coerceAtLeast(1)
+        val totalFrames = pcm.samples.size / ch
+        val frame = ((ms.coerceAtLeast(0L) / 1000.0) * pcm.sampleRate.coerceAtLeast(1)).roundToInt()
+            .coerceIn(0, totalFrames)
+        return frame * ch
+    }
+
+    private fun withUpdatedDuration(samples: ShortArray, sampleRate: Int, channels: Int): DecodedPcm {
+        val durMs = (samples.size.toLong() / channels.coerceAtLeast(1) * 1000L) / sampleRate.coerceAtLeast(1)
+        return DecodedPcm(samples, sampleRate, channels, durMs)
+    }
+
+    fun copySelection(pcm: DecodedPcm, startMs: Long, endMs: Long): ShortArray {
+        val s = msToFrameAlignedIndex(startMs, pcm)
+        val e = msToFrameAlignedIndex(endMs, pcm)
+        if (e <= s) return ShortArray(0)
+        return pcm.samples.copyOfRange(s, e)
+    }
+
+    fun deleteSelection(pcm: DecodedPcm, startMs: Long, endMs: Long): DecodedPcm {
+        val s = msToFrameAlignedIndex(startMs, pcm)
+        val e = msToFrameAlignedIndex(endMs, pcm)
+        if (e <= s || (s == 0 && e >= pcm.samples.size)) return pcm
+        val out = ShortArray(pcm.samples.size - (e - s))
+        System.arraycopy(pcm.samples, 0, out, 0, s)
+        System.arraycopy(pcm.samples, e, out, s, pcm.samples.size - e)
+        return withUpdatedDuration(out, pcm.sampleRate, pcm.channelCount)
+    }
+
+    fun trimToSelection(pcm: DecodedPcm, startMs: Long, endMs: Long): DecodedPcm {
+        val s = msToFrameAlignedIndex(startMs, pcm)
+        val e = msToFrameAlignedIndex(endMs, pcm)
+        if (e <= s) return pcm
+        return withUpdatedDuration(pcm.samples.copyOfRange(s, e), pcm.sampleRate, pcm.channelCount)
+    }
+
+    fun pasteAt(pcm: DecodedPcm, clip: ShortArray, atMs: Long): DecodedPcm {
+        if (clip.isEmpty()) return pcm
+        val idx = msToFrameAlignedIndex(atMs, pcm)
+        val out = ShortArray(pcm.samples.size + clip.size)
+        System.arraycopy(pcm.samples, 0, out, 0, idx)
+        System.arraycopy(clip, 0, out, idx, clip.size)
+        System.arraycopy(pcm.samples, idx, out, idx + clip.size, pcm.samples.size - idx)
+        return withUpdatedDuration(out, pcm.sampleRate, pcm.channelCount)
+    }
+
+    fun silenceSelection(pcm: DecodedPcm, startMs: Long, endMs: Long): DecodedPcm {
+        val s = msToFrameAlignedIndex(startMs, pcm)
+        val e = msToFrameAlignedIndex(endMs, pcm)
+        if (e <= s) return pcm
+        val out = pcm.samples.copyOf()
+        for (i in s until e) out[i] = 0
+        return withUpdatedDuration(out, pcm.sampleRate, pcm.channelCount)
+    }
+
+    fun applyFade(pcm: DecodedPcm, fadeInMs: Long, fadeOutMs: Long): DecodedPcm {
+        val processed = applyPcmEffects(pcm.samples, pcm.sampleRate, pcm.channelCount, 1f, false, fadeInMs, fadeOutMs)
+        return withUpdatedDuration(processed, pcm.sampleRate, pcm.channelCount)
+    }
+
+    fun normalize(pcm: DecodedPcm): DecodedPcm {
+        val processed = applyPcmEffects(pcm.samples, pcm.sampleRate, pcm.channelCount, 1f, true, 0L, 0L)
+        return withUpdatedDuration(processed, pcm.sampleRate, pcm.channelCount)
+    }
+
+    fun applyGain(pcm: DecodedPcm, gainMultiplier: Float): DecodedPcm {
+        val processed = applyPcmEffects(pcm.samples, pcm.sampleRate, pcm.channelCount, gainMultiplier, false, 0L, 0L)
+        return withUpdatedDuration(processed, pcm.sampleRate, pcm.channelCount)
+    }
+
+    /**
+     * Frame-aligned reverse so stereo L/R channels stay intact.
+     */
+    fun reverse(pcm: DecodedPcm): DecodedPcm {
+        val ch = pcm.channelCount.coerceAtLeast(1)
+        val frames = pcm.samples.size / ch
+        val out = ShortArray(pcm.samples.size)
+        for (f in 0 until frames) {
+            val srcBase = (frames - 1 - f) * ch
+            val dstBase = f * ch
+            for (c in 0 until ch) {
+                out[dstBase + c] = pcm.samples[srcBase + c]
+            }
+        }
+        return withUpdatedDuration(out, pcm.sampleRate, pcm.channelCount)
+    }
+
+    /**
+     * Applies a real 3-band RBJ biquad equalizer (120Hz low-shelf, 1kHz peaking, 6kHz high-shelf).
+     */
+    fun applyThreeBandEq(pcm: DecodedPcm, eq: AudioEqParams): DecodedPcm {
+        if (eq.isFlat || pcm.samples.isEmpty()) return pcm
+        val ch = pcm.channelCount.coerceAtLeast(1)
+        val sr = pcm.sampleRate.toDouble().coerceAtLeast(8000.0)
+        val low = makeShelfBiquad(sr, 120.0, eq.bassDb.toDouble(), isHigh = false)
+        val mid = makePeakingBiquad(sr, 1000.0, eq.midDb.toDouble(), q = 1.0)
+        val high = makeShelfBiquad(sr, 6000.0, eq.trebleDb.toDouble(), isHigh = true)
+
+        val out = ShortArray(pcm.samples.size)
+        val s1 = Array(ch) { BiquadState() }
+        val s2 = Array(ch) { BiquadState() }
+        val s3 = Array(ch) { BiquadState() }
+        val frames = pcm.samples.size / ch
+        for (f in 0 until frames) {
+            val base = f * ch
+            for (c in 0 until ch) {
+                val x = pcm.samples[base + c].toDouble()
+                val y1 = processBiquad(low, s1[c], x)
+                val y2 = processBiquad(mid, s2[c], y1)
+                val y3 = processBiquad(high, s3[c], y2)
+                out[base + c] = y3.roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
+        }
+        return withUpdatedDuration(out, pcm.sampleRate, pcm.channelCount)
+    }
+
+    fun mergePcm(first: DecodedPcm, second: DecodedPcm): DecodedPcm {
+        val alignedCh = if (second.channelCount == first.channelCount) {
+            second.samples
+        } else {
+            remapChannels(second.samples, second.channelCount, first.channelCount)
+        }
+        val alignedRate = if (second.sampleRate == first.sampleRate || first.sampleRate <= 0) {
+            alignedCh
+        } else {
+            resampleLinear(alignedCh, first.channelCount, second.sampleRate, first.sampleRate)
+        }
+        val merged = ShortArray(first.samples.size + alignedRate.size)
+        System.arraycopy(first.samples, 0, merged, 0, first.samples.size)
+        System.arraycopy(alignedRate, 0, merged, first.samples.size, alignedRate.size)
+        return withUpdatedDuration(merged, first.sampleRate, first.channelCount)
+    }
+
+    private fun resampleLinear(samples: ShortArray, channels: Int, fromRate: Int, toRate: Int): ShortArray {
+        val ch = channels.coerceAtLeast(1)
+        val inFrames = samples.size / ch
+        if (inFrames <= 1 || fromRate <= 0 || toRate <= 0) return samples
+        val ratio = fromRate.toDouble() / toRate.toDouble()
+        val outFrames = ((inFrames * toRate.toDouble()) / fromRate.toDouble()).roundToInt().coerceAtLeast(1)
+        val out = ShortArray(outFrames * ch)
+        for (f in 0 until outFrames) {
+            val pos = f * ratio
+            val i0 = pos.toInt().coerceIn(0, inFrames - 1)
+            val i1 = (i0 + 1).coerceAtMost(inFrames - 1)
+            val frac = (pos - i0).toFloat()
+            for (c in 0 until ch) {
+                val a = samples[i0 * ch + c].toFloat()
+                val b = samples[i1 * ch + c].toFloat()
+                out[f * ch + c] = (a + (b - a) * frac).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
+        }
+        return out
+    }
+
+    suspend fun applySpeedPitchToPcm(
+        context: Context,
+        pcm: DecodedPcm,
+        speed: Float,
+        pitch: Float,
+        onProgress: (Float) -> Unit = {},
+    ): Result<DecodedPcm> = withContext(Dispatchers.IO) {
+        runCatching {
+            val inWav = MediaOutputStore.newTempFile(context, "sp_in", "wav")
+            val outM4a = MediaOutputStore.newTempFile(context, "sp_out", "m4a")
+            try {
+                writeWav(inWav, pcm.samples, pcm.sampleRate, pcm.channelCount)
+                val sonic = SonicAudioProcessor().apply {
+                    setSpeed(speed.coerceIn(0.5f, 2.5f))
+                    setPitch(pitch.coerceIn(0.5f, 2.0f))
+                }
+                val edited = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(inWav)))
+                    .setRemoveVideo(true)
+                    .setEffects(Effects(listOf(sonic), emptyList()))
+                    .build()
+                runAudioTransformer(
+                    context = context,
+                    composition = Composition.Builder(EditedMediaItemSequence.Builder(edited).build()).build(),
+                    outputFile = outM4a,
+                    onProgress = { p -> onProgress(p * 0.8f) },
+                )
+                val decoded = decodeToPcm(context, Uri.fromFile(outM4a), 0L, Long.MAX_VALUE, maxSamples = 18_000_000)
+                onProgress(1f)
+                decoded
+            } finally {
+                runCatching { inWav.delete() }
+                runCatching { outM4a.delete() }
+            }
+        }
+    }
+
+    suspend fun writeTempPreviewWav(
+        context: Context,
+        pcm: DecodedPcm,
+        startMs: Long = 0L,
+        endMs: Long = pcm.durationMs,
+    ): File = withContext(Dispatchers.IO) {
+        val s = msToFrameAlignedIndex(startMs, pcm)
+        val e = msToFrameAlignedIndex(if (endMs <= startMs) pcm.durationMs else endMs, pcm)
+        val slice = if (s == 0 && e >= pcm.samples.size) pcm.samples else pcm.samples.copyOfRange(s, e.coerceAtLeast(s))
+        val previewFile = MediaOutputStore.newTempFile(context, "preview", "wav")
+        writeWav(previewFile, slice, pcm.sampleRate, pcm.channelCount)
+        previewFile
+    }
+
+    suspend fun exportPcmToFile(
+        context: Context,
+        pcm: DecodedPcm,
+        baseTitle: String,
+        suffix: String,
+        format: AudioOutputFormat,
+        ringtoneTarget: RingtoneTarget? = null,
+        onProgress: (Float) -> Unit,
+    ): Result<ExportOutput> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(pcm.samples.isNotEmpty()) { "Audio buffer is empty." }
+            MediaOutputStore.ensureEnoughSpace(context)
+            val temp = MediaOutputStore.newTempFile(context, suffix, format.ext)
+            try {
+                if (format == AudioOutputFormat.WAV_PCM) {
+                    onProgress(0.35f)
+                    writeWav(temp, pcm.samples, pcm.sampleRate, pcm.channelCount)
+                    onProgress(0.90f)
+                } else {
+                    encodePcmToM4a(temp, pcm.samples, pcm.sampleRate, pcm.channelCount) { p ->
+                        onProgress(0.08f + p * 0.85f)
+                    }
+                }
+                val name = MediaOutputStore.uniqueDisplayName(baseTitle, suffix, format.ext)
+                onProgress(0.97f)
+                MediaOutputStore.publishAudioToMediaStore(
+                    context = context,
+                    sourceTempFile = temp,
+                    displayName = name,
+                    mimeType = format.mime,
+                    title = "${MediaOutputStore.sanitizeName(baseTitle)} ($suffix)",
+                    durationMs = pcm.durationMs,
+                    ringtoneTarget = ringtoneTarget,
+                )
+            } finally {
+                runCatching { temp.delete() }
+            }
+        }
+    }
+
+    suspend fun splitPcmAtMs(
+        context: Context,
+        pcm: DecodedPcm,
+        baseTitle: String,
+        splitMs: Long,
+        format: AudioOutputFormat,
+        onProgress: (Float) -> Unit,
+    ): Result<ExportOutput> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(pcm.durationMs > 1000L) { "Track is too short to split." }
+            val safeMs = splitMs.coerceIn(300L, pcm.durationMs - 300L)
+            val idx = msToFrameAlignedIndex(safeMs, pcm)
+            val partA = withUpdatedDuration(pcm.samples.copyOfRange(0, idx), pcm.sampleRate, pcm.channelCount)
+            val partB = withUpdatedDuration(pcm.samples.copyOfRange(idx, pcm.samples.size), pcm.sampleRate, pcm.channelCount)
+            val out1 = exportPcmToFile(context, partA, baseTitle, "part1", format) { onProgress(it * 0.49f) }.getOrThrow()
+            val out2 = exportPcmToFile(context, partB, baseTitle, "part2", format) { onProgress(0.50f + it * 0.49f) }.getOrThrow()
+            onProgress(1f)
+            out1.copy(extraOutputs = listOf(out1.displayName, out2.displayName))
+        }
+    }
+
+    private class BiquadCoeffs(val b0: Double, val b1: Double, val b2: Double, val a1: Double, val a2: Double)
+    private class BiquadState(var x1: Double = 0.0, var x2: Double = 0.0, var y1: Double = 0.0, var y2: Double = 0.0)
+
+    private fun processBiquad(c: BiquadCoeffs, s: BiquadState, x: Double): Double {
+        val y = c.b0 * x + c.b1 * s.x1 + c.b2 * s.x2 - c.a1 * s.y1 - c.a2 * s.y2
+        s.x2 = s.x1; s.x1 = x
+        s.y2 = s.y1; s.y1 = y
+        return y
+    }
+
+    private fun makePeakingBiquad(sampleRate: Double, freq: Double, dbGain: Double, q: Double): BiquadCoeffs {
+        val a = 10.0.pow(dbGain / 40.0)
+        val w0 = 2.0 * PI * freq / sampleRate
+        val cosW = cos(w0)
+        val alpha = sin(w0) / (2.0 * q)
+        val b0 = 1.0 + alpha * a
+        val b1 = -2.0 * cosW
+        val b2 = 1.0 - alpha * a
+        val a0 = 1.0 + alpha / a
+        val a1 = -2.0 * cosW
+        val a2 = 1.0 - alpha / a
+        return BiquadCoeffs(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
+    }
+
+    private fun makeShelfBiquad(sampleRate: Double, freq: Double, dbGain: Double, isHigh: Boolean): BiquadCoeffs {
+        val a = 10.0.pow(dbGain / 40.0)
+        val w0 = 2.0 * PI * freq / sampleRate
+        val cosW = cos(w0)
+        val sinW = sin(w0)
+        val sqrtA = sqrt(a)
+        val alpha = sinW / 2.0 * sqrt(2.0)
+        val twoSqrtAAlpha = 2.0 * sqrtA * alpha
+        return if (!isHigh) {
+            val b0 = a * ((a + 1) - (a - 1) * cosW + twoSqrtAAlpha)
+            val b1 = 2 * a * ((a - 1) - (a + 1) * cosW)
+            val b2 = a * ((a + 1) - (a - 1) * cosW - twoSqrtAAlpha)
+            val a0 = (a + 1) + (a - 1) * cosW + twoSqrtAAlpha
+            val a1 = -2 * ((a - 1) + (a + 1) * cosW)
+            val a2 = (a + 1) + (a - 1) * cosW - twoSqrtAAlpha
+            BiquadCoeffs(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
+        } else {
+            val b0 = a * ((a + 1) + (a - 1) * cosW + twoSqrtAAlpha)
+            val b1 = -2 * a * ((a - 1) + (a + 1) * cosW)
+            val b2 = a * ((a + 1) + (a - 1) * cosW - twoSqrtAAlpha)
+            val a0 = (a + 1) - (a - 1) * cosW + twoSqrtAAlpha
+            val a1 = 2 * ((a - 1) - (a + 1) * cosW)
+            val a2 = (a + 1) - (a - 1) * cosW - twoSqrtAAlpha
+            BiquadCoeffs(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
+        }
     }
 
     suspend fun trimOrFadeOrGainAudio(

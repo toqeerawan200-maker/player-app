@@ -96,14 +96,12 @@ fun VolumeBoostCard(
     val isMaxBoost = displayBoost >= 250
     val colorScheme = MaterialTheme.colorScheme
     val accentColor = when {
-        isMaxBoost -> colorScheme.error
-        isHighBoost -> colorScheme.primary
+        isHighBoost -> colorScheme.error
         displayBoost > 100 -> colorScheme.tertiary
         else -> colorScheme.secondary
     }
     val onAccentColor = when {
-        isMaxBoost -> colorScheme.onError
-        isHighBoost -> colorScheme.onPrimary
+        isHighBoost -> colorScheme.onError
         displayBoost > 100 -> colorScheme.onTertiary
         else -> colorScheme.onSecondary
     }
@@ -146,7 +144,7 @@ fun VolumeBoostCard(
                                     .padding(horizontal = 6.dp, vertical = 2.dp),
                             ) {
                                 Text(
-                                    text = "TURBO",
+                                    text = if (isHighBoost) "WARNING" else "TURBO",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = onAccentColor,
                                     fontWeight = FontWeight.Bold,
@@ -157,7 +155,8 @@ fun VolumeBoostCard(
                     Text(
                         text = when {
                             isMuted -> "Muted"
-                            displayBoost > 200 -> "Extreme DSP + Soft Limiter • Watch speaker volume"
+                            isMaxBoost -> "Extreme DSP + Soft Limiter • Protect hearing & speaker"
+                            isHighBoost -> "Above 150% • Soft limiter active, watch speaker volume"
                             displayBoost > 100 -> "PCM Gain + Hardware Loudness Enhancer active"
                             else -> "Normal 0–100% output range"
                         },
@@ -733,14 +732,28 @@ fun ProAudioBottomSheet(
     isMuted: Boolean,
     skipSilence: Boolean,
     pitch: Float,
+    customPresets: List<com.example.data.model.CustomEqPreset> = emptyList(),
+    isPlaying: Boolean = true,
+    visualizerFramesFlow: kotlinx.coroutines.flow.StateFlow<com.example.player.VisualizerFrame>? = null,
+    outputDeviceLabel: String = "Phone Speaker",
     onBoostChange: (Int) -> Unit,
     onToggleMute: () -> Unit,
     onToggleEq: (Boolean) -> Unit,
+    onSetCompareBypass: (Boolean) -> Unit = {},
     onSelectPreset: (EqualizerPreset) -> Unit,
+    onApplyCustomPreset: (com.example.data.model.CustomEqPreset) -> Unit = {},
+    onSaveCustomPreset: (String) -> Unit = {},
+    onRenameCustomPreset: (String, String) -> Unit = { _, _ -> },
+    onDeleteCustomPreset: (String) -> Unit = {},
     onUpdateBand: (Int, Float) -> Unit,
     onUpdateBass: (Int) -> Unit,
     onUpdateVirtualizer: (Int) -> Unit,
     onUpdatePreamp: (Float) -> Unit,
+    onUpdateLoudnessGainMb: (Int) -> Unit = {},
+    onUpdateStereoBalance: (Float) -> Unit = {},
+    onToggleMono: (Boolean) -> Unit = {},
+    onToggleVocalReduce: (Boolean) -> Unit = {},
+    onTogglePerMediaMemory: (Boolean) -> Unit = {},
     onSelectReverb: (ReverbPreset) -> Unit,
     onToggleVoiceClarity: (Boolean) -> Unit,
     onToggleNightMode: (Boolean) -> Unit,
@@ -752,11 +765,15 @@ fun ProAudioBottomSheet(
     onBoostCommit: ((Int) -> Unit)? = null,
     onEqDrag: ((EqualizerUiState) -> Unit)? = null,
     onEqCommit: ((EqualizerUiState) -> Unit)? = null,
+    onSetMeterActive: ((Boolean) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
+    val theme = com.example.ui.theme.LocalAppTheme.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = theme.colors.surface,
+        contentColor = theme.colors.onSurface,
     ) {
         Column(
             modifier = Modifier
@@ -767,29 +784,43 @@ fun ProAudioBottomSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "Pro Audio & 300% Boost",
+                text = "Equalizer & 300% Boost",
                 style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = theme.colors.onSurface,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
-            VolumeBoostCard(
-                boostPercent = eqState.volumeBoostPercent,
-                isMuted = isMuted,
-                onBoostChange = onBoostChange,
-                onToggleMute = onToggleMute,
-                onPersistEqNow = onPersistEqNow,
-                onBoostDrag = onBoostDrag,
-                onBoostCommit = onBoostCommit,
-            )
-            HighEqualizerCard(
+            RedesignedEqualizerPanel(
                 eqState = eqState,
+                customPresets = customPresets,
+                isPlaying = isPlaying,
+                isMuted = isMuted,
                 skipSilence = skipSilence,
                 pitch = pitch,
+                visualizerFramesFlow = visualizerFramesFlow,
+                outputDeviceLabel = outputDeviceLabel,
+                onBoostChange = onBoostChange,
+                onBoostDrag = onBoostDrag,
+                onBoostCommit = onBoostCommit,
+                onEqDrag = onEqDrag,
+                onEqCommit = onEqCommit,
+                onToggleMute = onToggleMute,
                 onToggleEq = onToggleEq,
+                onSetCompareBypass = onSetCompareBypass,
                 onSelectPreset = onSelectPreset,
+                onApplyCustomPreset = onApplyCustomPreset,
+                onSaveCustomPreset = onSaveCustomPreset,
+                onRenameCustomPreset = onRenameCustomPreset,
+                onDeleteCustomPreset = onDeleteCustomPreset,
                 onUpdateBand = onUpdateBand,
                 onUpdateBass = onUpdateBass,
                 onUpdateVirtualizer = onUpdateVirtualizer,
                 onUpdatePreamp = onUpdatePreamp,
+                onUpdateLoudnessGainMb = onUpdateLoudnessGainMb,
+                onUpdateStereoBalance = onUpdateStereoBalance,
+                onToggleMono = onToggleMono,
+                onToggleVocalReduce = onToggleVocalReduce,
+                onTogglePerMediaMemory = onTogglePerMediaMemory,
                 onSelectReverb = onSelectReverb,
                 onToggleVoiceClarity = onToggleVoiceClarity,
                 onToggleNightMode = onToggleNightMode,
@@ -797,8 +828,7 @@ fun ProAudioBottomSheet(
                 onPitchChange = onPitchChange,
                 onResetEq = onResetEq,
                 onPersistEqNow = onPersistEqNow,
-                onEqDrag = onEqDrag,
-                onEqCommit = onEqCommit,
+                onSetMeterActive = onSetMeterActive,
             )
         }
     }

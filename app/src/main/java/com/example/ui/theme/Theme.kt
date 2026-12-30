@@ -3,10 +3,12 @@ package com.example.ui.theme
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -61,7 +63,7 @@ fun VeloPlayTheme(
     val shapes = remember(appTheme.shapes) {
         val s = appTheme.shapes
         Shapes(
-            extraSmall = RoundedCornerShape((s.buttonCornerDp * 0.6f).coerceAtLeast(4.dp)),
+            extraSmall = RoundedCornerShape(s.chipCornerDp.coerceAtMost(24.dp)),
             small = RoundedCornerShape(s.buttonCornerDp),
             medium = RoundedCornerShape(s.cardCornerDp),
             large = RoundedCornerShape(s.sheetCornerDp),
@@ -76,6 +78,9 @@ fun VeloPlayTheme(
             useArabicScript = useArabicScript,
             headingFamilyOverride = appTheme.typeTokens.headingFamily,
             bodyFamilyOverride = appTheme.typeTokens.bodyFamily,
+            headingWeightOverride = appTheme.typeTokens.headingWeight,
+            titleSizeSpOverride = appTheme.typeTokens.titleSizeSp,
+            labelWeightOverride = appTheme.typeTokens.labelWeight,
         )
     }
 
@@ -86,6 +91,9 @@ fun VeloPlayTheme(
             val insetsController = WindowCompat.getInsetsController(window, view)
             insetsController.isAppearanceLightStatusBars = appTheme.isLight
             insetsController.isAppearanceLightNavigationBars = appTheme.isLight
+        }
+        LaunchedEffect(Unit) {
+            ThemeContrastChecker.checkAllThemesIfDebug(baseContext.applicationContext)
         }
     }
 
@@ -98,7 +106,11 @@ fun VeloPlayTheme(
             colorScheme = appTheme.colors,
             typography = typography,
             shapes = shapes,
-            content = content,
-        )
+        ) {
+            CompositionLocalProvider(
+                LocalContentColor provides appTheme.colors.onBackground,
+                content = content,
+            )
+        }
     }
 }

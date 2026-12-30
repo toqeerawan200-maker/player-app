@@ -36,20 +36,23 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -67,6 +70,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -85,6 +89,7 @@ import com.example.ui.components.CreatePlaylistDialog
 import com.example.ui.components.EmptyMediaState
 import com.example.ui.components.FolderRow
 import com.example.ui.components.MediaThumbnail
+import com.example.ui.components.MultiSelectActionBar
 import com.example.ui.components.PermissionGateCard
 import com.example.ui.components.formatDuration
 import kotlinx.coroutines.flow.Flow
@@ -113,7 +118,24 @@ fun MusicScreen(
     onToggleFavorite: (MediaItemData) -> Unit,
     onAddToPlaylist: (MediaItemData) -> Unit,
     onAddToQueue: (MediaItemData) -> Unit,
+    onPlayNext: (MediaItemData) -> Unit = {},
     onLockToVault: (MediaItemData) -> Unit,
+    onEditAudio: (MediaItemData) -> Unit = {},
+    onEditTags: (MediaItemData) -> Unit = {},
+    onSetRingtone: (MediaItemData) -> Unit = {},
+    onRename: (MediaItemData) -> Unit = {},
+    onMoveTo: (MediaItemData) -> Unit = {},
+    onCopyTo: (MediaItemData) -> Unit = {},
+    onShare: (MediaItemData) -> Unit = {},
+    onDelete: (MediaItemData) -> Unit = {},
+    onShowInfo: (MediaItemData) -> Unit = {},
+    onMergeAudio: (List<MediaItemData>) -> Unit = {},
+    onBatchMove: (List<MediaItemData>) -> Unit = {},
+    onBatchCopy: (List<MediaItemData>) -> Unit = {},
+    onBatchShare: (List<MediaItemData>) -> Unit = {},
+    onBatchAddToPlaylist: (List<MediaItemData>) -> Unit = {},
+    onBatchLockToVault: (List<MediaItemData>) -> Unit = {},
+    onBatchDelete: (List<MediaItemData>) -> Unit = {},
     onCreatePlaylist: (String) -> Unit,
     onDeletePlaylist: (Long) -> Unit,
     onRemoveFromPlaylist: (Long, String) -> Unit,
@@ -132,6 +154,13 @@ fun MusicScreen(
     var selectedPlaylistId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val selectionMode = selectedUris.isNotEmpty()
+
+    fun toggleSelect(uri: String) {
+        selectedUris = if (selectedUris.contains(uri)) selectedUris - uri else selectedUris + uri
+    }
 
     val activeFolder = remember(libraryState.audioFolders, activeFolderPath, selectedTab) {
         if (selectedTab == MusicTopTab.FOLDERS) {
@@ -155,7 +184,9 @@ fun MusicScreen(
     }
 
     val hasDetailOpen = activeFolder != null || activeAlbum != null || activeArtist != null || selectedPlaylist != null
-    if (hasDetailOpen) {
+    if (selectionMode) {
+        BackHandler { selectedUris = emptySet() }
+    } else if (hasDetailOpen) {
         BackHandler {
             when {
                 activeFolder != null -> activeFolderPath = null
@@ -175,28 +206,32 @@ fun MusicScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 IconButton(onClick = { selectedPlaylistId = null }) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.cd_back))
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(selectedPlaylist.name, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        "${items.size} item${if (items.size != 1) "s" else ""}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text(
+                    text = selectedPlaylist.name,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
                 if (items.isNotEmpty()) {
                     Button(
                         onClick = { onPlayQueue(items, 0) },
-                        modifier = Modifier.padding(end = 8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .padding(end = 6.dp),
                     ) {
                         Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Play All")
+                        Text("Play All", maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -236,102 +271,119 @@ fun MusicScreen(
     val activeDetailTitle = activeFolder?.name ?: activeAlbum?.name ?: activeArtist?.name
     val activeDetailCount = activeFolder?.count ?: activeAlbum?.count ?: activeArtist?.count ?: 0
     val activeDetailTracks = activeFolder?.items ?: activeAlbum?.items ?: activeArtist?.items
+    val currentPool = activeDetailTracks ?: libraryState.audioTracks
+    val selectedItems = remember(currentPool, selectedUris) {
+        currentPool.filter { selectedUris.contains(it.uri) }
+    }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = if (activeDetailTitle != null) 4.dp else 16.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (activeDetailTitle != null) {
+    Box(modifier = modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        com.example.ui.theme.VeloSharedTopBar(
+            title = activeDetailTitle ?: "Music",
+            showLogo = activeDetailTitle == null,
+            onBack = if (activeDetailTitle != null) {
+                {
+                    when {
+                        activeFolder != null -> activeFolderPath = null
+                        activeAlbum != null -> activeAlbumKey = null
+                        activeArtist != null -> activeArtistKey = null
+                    }
+                }
+            } else null,
+            actions = {
+                if (selectedTab == MusicTopTab.PLAYLISTS && activeDetailTitle == null) {
+                    IconButton(
+                        onClick = { showCreatePlaylistDialog = true },
+                        modifier = Modifier.testTag("create_playlist_btn"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "New playlist",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                } else if (selectedTab == MusicTopTab.VAULT && isVaultUnlocked) {
+                    IconButton(onClick = onLockVault) {
+                        Icon(Icons.Rounded.Lock, contentDescription = "Lock vault", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
                 IconButton(
-                    onClick = {
-                        when {
-                            activeFolder != null -> activeFolderPath = null
-                            activeAlbum != null -> activeAlbumKey = null
-                            activeArtist != null -> activeArtistKey = null
-                        }
-                    },
+                    onClick = { showSearch = !showSearch },
+                    modifier = Modifier.testTag("music_search_toggle"),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
+                        imageVector = if (showSearch) Icons.Rounded.Close else Icons.Rounded.Search,
+                        contentDescription = stringResource(R.string.cd_search),
                     )
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(activeDetailTitle, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        "$activeDetailCount track${if (activeDetailCount != 1) "s" else ""}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Box {
+                    IconButton(
+                        onClick = { showOverflowMenu = true },
+                        modifier = Modifier.testTag("music_overflow_menu_btn"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = stringResource(R.string.cd_more_options),
+                        )
+                    }
+                    val theme = com.example.ui.theme.LocalAppTheme.current
+                    val menuColors = MenuDefaults.itemColors(
+                        textColor = theme.colors.onSurface,
+                        leadingIconColor = theme.colors.onSurface,
                     )
+                    DropdownMenu(
+                        expanded = showOverflowMenu,
+                        onDismissRequest = { showOverflowMenu = false },
+                        containerColor = theme.colors.surfaceContainerHigh,
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Open Audio File", fontWeight = FontWeight.Bold, color = theme.colors.onSurface) },
+                            leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) },
+                            colors = menuColors,
+                            onClick = {
+                                showOverflowMenu = false
+                                onOpenFile()
+                            },
+                            modifier = Modifier.testTag("music_open_file_btn"),
+                        )
+                        DropdownMenuItem(
+                            text = { Text("New Playlist", fontWeight = FontWeight.Bold, color = theme.colors.onSurface) },
+                            leadingIcon = { Icon(Icons.Rounded.Add, null) },
+                            colors = menuColors,
+                            onClick = {
+                                showOverflowMenu = false
+                                showCreatePlaylistDialog = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Equalizer & Boost", fontWeight = FontWeight.Bold, color = theme.colors.onSurface) },
+                            leadingIcon = { Icon(Icons.Rounded.Equalizer, null) },
+                            colors = menuColors,
+                            onClick = {
+                                showOverflowMenu = false
+                                onOpenEqualizer()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Sleep Timer", fontWeight = FontWeight.Bold, color = theme.colors.onSurface) },
+                            leadingIcon = { Icon(Icons.Rounded.Bedtime, null) },
+                            colors = menuColors,
+                            onClick = {
+                                showOverflowMenu = false
+                                onOpenSleepTimer()
+                            },
+                        )
+                    }
                 }
-            } else {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Music", style = MaterialTheme.typography.headlineMedium)
-                    Text(
-                        "${libraryState.audioTracks.size} track${if (libraryState.audioTracks.size != 1) "s" else ""} • ${libraryState.normalAudioFolderCount} folder${if (libraryState.normalAudioFolderCount != 1) "s" else ""}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary,
-                    )
-                }
-            }
-            if (selectedTab == MusicTopTab.PLAYLISTS && activeDetailTitle == null) {
-                IconButton(
-                    onClick = { showCreatePlaylistDialog = true },
-                    modifier = Modifier.testTag("create_playlist_btn"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "New playlist",
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-            if (selectedTab == MusicTopTab.VAULT && isVaultUnlocked) {
-                IconButton(onClick = onLockVault) {
-                    Icon(Icons.Rounded.Lock, contentDescription = "Lock vault", tint = MaterialTheme.colorScheme.primary)
-                }
-            }
-            IconButton(
-                onClick = { showSearch = !showSearch },
-                modifier = Modifier.testTag("music_search_toggle"),
-            ) {
-                Icon(
-                    imageVector = if (showSearch) Icons.Rounded.Close else Icons.Rounded.Search,
-                    contentDescription = stringResource(R.string.cd_search),
-                )
-            }
-            IconButton(
-                onClick = onOpenFile,
-                modifier = Modifier.testTag("music_open_file_btn"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.FolderOpen,
-                    contentDescription = stringResource(R.string.cd_open_file),
-                    tint = MaterialTheme.colorScheme.secondary,
-                )
-            }
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.testTag("music_open_settings_btn"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = "Open Settings",
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
-        com.example.ui.theme.ThemedTopBarAccentRule()
+            },
+        )
 
         AnimatedVisibility(visible = showSearch) {
             OutlinedTextField(
                 value = libraryState.searchQuery,
                 onValueChange = onSearchChange,
                 singleLine = true,
-                placeholder = { Text("Search songs, albums, artists, folders…") },
+                placeholder = { Text("Search songs, albums, artists, folders…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(Icons.Rounded.Search, null) },
                 trailingIcon = {
                     if (libraryState.searchQuery.isNotEmpty()) {
@@ -340,43 +392,30 @@ fun MusicScreen(
                         }
                     }
                 },
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(com.example.ui.theme.LocalAppTheme.current.shapes.cardCornerDp.coerceAtMost(18.dp)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp),
             )
         }
 
-        // Scrollable Music Top Tabs: Songs | Albums | Artists | Folders | Playlists | Recent | Favourites | Vault
+        // Scrollable Music Top Tabs with auto-scroll to active tab
         if (activeDetailTitle == null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MusicTopTab.entries.forEach { tab ->
-                    FilterChip(
-                        selected = selectedTab == tab,
-                        onClick = {
-                            activeFolderPath = null
-                            activeAlbumKey = null
-                            activeArtistKey = null
-                            selectedPlaylistId = null
-                            onSelectTab(tab)
-                        },
-                        leadingIcon = if (tab == MusicTopTab.VAULT) {
-                            { Icon(Icons.Rounded.Lock, null, Modifier.size(16.dp)) }
-                        } else null,
-                        label = { Text(tab.label, maxLines = 1, softWrap = false) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("music_tab_${tab.name.lowercase()}"),
-                    )
-                }
-            }
+            val allTabs = MusicTopTab.entries
+            com.example.ui.theme.ThemedScrollableTabRow(
+                labels = allTabs.map { it.label },
+                selectedIndex = allTabs.indexOf(selectedTab).coerceAtLeast(0),
+                onSelect = { idx ->
+                    val tab = allTabs[idx]
+                    activeFolderPath = null
+                    activeAlbumKey = null
+                    activeArtistKey = null
+                    selectedPlaylistId = null
+                    onSelectTab(tab)
+                },
+                leadingIcons = allTabs.map { if (it == MusicTopTab.VAULT) Icons.Rounded.Lock else null },
+                testTags = allTabs.map { "music_tab_${it.name.lowercase()}" },
+            )
         }
 
         if (libraryState.isScanning) {
@@ -412,17 +451,39 @@ fun MusicScreen(
                             isCurrent = isCurrent,
                             isPlaying = isCurrent && isPlaying,
                             isFavorite = favoriteUris.contains(item.uri),
-                            onPlay = { onPlayQueue(activeDetailTracks, idx) },
+                            selected = selectedUris.contains(item.uri),
+                            selectionMode = selectionMode,
+                            onPlay = {
+                                if (selectionMode) toggleSelect(item.uri)
+                                else onPlayQueue(activeDetailTracks, idx)
+                            },
+                            onLongClick = { toggleSelect(item.uri) },
                             onToggleFavorite = { onToggleFavorite(item) },
                             onAddToPlaylist = { onAddToPlaylist(item) },
                             onAddToQueue = { onAddToQueue(item) },
+                            onPlayNext = { onPlayNext(item) },
                             onLockToVault = { onLockToVault(item) },
+                            onEditAudio = { onEditAudio(item) },
+                            onEditTags = { onEditTags(item) },
+                            onSetRingtone = { onSetRingtone(item) },
+                            onRename = { onRename(item) },
+                            onMoveTo = { onMoveTo(item) },
+                            onCopyTo = { onCopyTo(item) },
+                            onShare = { onShare(item) },
+                            onDelete = { onDelete(item) },
+                            onOpenFolder = {
+                                activeAlbumKey = null
+                                activeArtistKey = null
+                                selectedPlaylistId = null
+                                onSelectTab(MusicTopTab.FOLDERS)
+                                activeFolderPath = item.folderPath
+                            },
+                            onShowInfo = { onShowInfo(item) },
                         )
                     }
                 }
             }
-            return@Column
-        }
+        } else {
 
         val needsPermission = !libraryState.hasMediaPermission && selectedTab in setOf(
             MusicTopTab.SONGS, MusicTopTab.ALBUMS, MusicTopTab.ARTISTS, MusicTopTab.FOLDERS,
@@ -444,11 +505,23 @@ fun MusicScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 4.dp, bottom = bottomContentPadding),
+                contentPadding = PaddingValues(top = 10.dp, bottom = bottomContentPadding),
             ) {
                 when (selectedTab) {
                     MusicTopTab.SONGS -> {
                         item(key = "music_quick_actions", contentType = "music_quick_actions") {
+                            val quickTheme = com.example.ui.theme.LocalAppTheme.current
+                            val pillShape = RoundedCornerShape(quickTheme.shapes.chipCornerDp.coerceAtLeast(12.dp))
+                            val chipColors = androidx.compose.material3.AssistChipDefaults.assistChipColors(
+                                containerColor = quickTheme.colors.surfaceContainerHigh,
+                                labelColor = quickTheme.colors.onSurface,
+                                leadingIconContentColor = quickTheme.colors.primary,
+                            )
+                            val chipBorder = androidx.compose.material3.AssistChipDefaults.assistChipBorder(
+                                enabled = true,
+                                borderColor = quickTheme.cardBorderColor.copy(alpha = 0.72f),
+                                borderWidth = 1.dp,
+                            )
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -459,41 +532,66 @@ fun MusicScreen(
                                 if (libraryState.audioTracks.isNotEmpty()) {
                                     AssistChip(
                                         onClick = { onPlayQueue(libraryState.audioTracks, 0) },
-                                        label = { Text("Play All") },
+                                        label = { Text("Play All", fontWeight = FontWeight.SemiBold, maxLines = 1) },
                                         leadingIcon = { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp)) },
+                                        colors = chipColors,
+                                        border = chipBorder,
+                                        shape = pillShape,
                                     )
                                 }
                                 Spacer(Modifier.weight(1f))
                                 AssistChip(
                                     onClick = onOpenEqualizer,
-                                    label = { Text("EQ") },
+                                    label = { Text("EQ", fontWeight = FontWeight.SemiBold, maxLines = 1) },
                                     leadingIcon = { Icon(Icons.Rounded.Equalizer, null, Modifier.size(18.dp)) },
+                                    colors = chipColors,
+                                    border = chipBorder,
+                                    shape = pillShape,
                                     modifier = Modifier.testTag("music_eq_chip"),
                                 )
-                                IconButton(onClick = onOpenSleepTimer) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Bedtime,
-                                        contentDescription = stringResource(R.string.action_sleep_timer),
-                                        tint = if (sleepTimerActive) {
-                                            MaterialTheme.colorScheme.secondary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    )
+                                Surface(
+                                    onClick = onOpenSleepTimer,
+                                    shape = pillShape,
+                                    color = if (sleepTimerActive) quickTheme.colors.secondaryContainer else quickTheme.colors.surfaceContainerHigh,
+                                    contentColor = if (sleepTimerActive) quickTheme.colors.onSecondaryContainer else quickTheme.colors.onSurface,
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp,
+                                        if (sleepTimerActive) quickTheme.colors.secondary.copy(alpha = 0.75f)
+                                        else quickTheme.cardBorderColor.copy(alpha = 0.72f),
+                                    ),
+                                    modifier = Modifier.size(48.dp).testTag("music_sleep_btn"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Bedtime,
+                                            contentDescription = stringResource(R.string.action_sleep_timer),
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
 
                         if (libraryState.audioTracks.isEmpty()) {
-                            item(key = "music_empty_songs", contentType = "empty_state") {
-                                EmptyMediaState(
-                                    title = stringResource(R.string.empty_audio_title),
-                                    subtitle = stringResource(R.string.empty_audio_subtitle),
-                                    primaryLabel = "Open Audio",
-                                    onPrimaryClick = onOpenFile,
-                                    secondaryLabel = "Equalizer",
-                                    onSecondaryClick = onOpenEqualizer,
-                                )
+                            if (libraryState.isScanning) {
+                                item(key = "music_skeleton_songs", contentType = "skeleton") {
+                                    com.example.ui.theme.ThemedSkeletonList(
+                                        itemCount = 7,
+                                        isWideMedia = false,
+                                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                    )
+                                }
+                            } else {
+                                item(key = "music_empty_songs", contentType = "empty_state") {
+                                    EmptyMediaState(
+                                        title = stringResource(R.string.empty_audio_title),
+                                        subtitle = stringResource(R.string.empty_audio_subtitle),
+                                        primaryLabel = "Open Audio",
+                                        onPrimaryClick = onOpenFile,
+                                        secondaryLabel = "Equalizer",
+                                        onSecondaryClick = onOpenEqualizer,
+                                    )
+                                }
                             }
                         } else {
                             itemsIndexed(libraryState.audioTracks, key = { _, item -> item.uri }, contentType = { _, _ -> "audio_track_item" }) { idx, item ->
@@ -503,11 +601,34 @@ fun MusicScreen(
                                     isCurrent = isCurrent,
                                     isPlaying = isCurrent && isPlaying,
                                     isFavorite = favoriteUris.contains(item.uri),
-                                    onPlay = { onPlayQueue(libraryState.audioTracks, idx) },
+                                    selected = selectedUris.contains(item.uri),
+                                    selectionMode = selectionMode,
+                                    onPlay = {
+                                        if (selectionMode) toggleSelect(item.uri)
+                                        else onPlayQueue(libraryState.audioTracks, idx)
+                                    },
+                                    onLongClick = { toggleSelect(item.uri) },
                                     onToggleFavorite = { onToggleFavorite(item) },
                                     onAddToPlaylist = { onAddToPlaylist(item) },
                                     onAddToQueue = { onAddToQueue(item) },
+                                    onPlayNext = { onPlayNext(item) },
                                     onLockToVault = { onLockToVault(item) },
+                                    onEditAudio = { onEditAudio(item) },
+                                    onEditTags = { onEditTags(item) },
+                                    onSetRingtone = { onSetRingtone(item) },
+                                    onRename = { onRename(item) },
+                                    onMoveTo = { onMoveTo(item) },
+                                    onCopyTo = { onCopyTo(item) },
+                                    onShare = { onShare(item) },
+                                    onDelete = { onDelete(item) },
+                                    onOpenFolder = {
+                                        activeAlbumKey = null
+                                        activeArtistKey = null
+                                        selectedPlaylistId = null
+                                        onSelectTab(MusicTopTab.FOLDERS)
+                                        activeFolderPath = item.folderPath
+                                    },
+                                    onShowInfo = { onShowInfo(item) },
                                 )
                             }
                         }
@@ -610,6 +731,7 @@ fun MusicScreen(
                                         .clip(RoundedCornerShape(16.dp))
                                         .clickable { selectedPlaylistId = pl.id },
                                     color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
                                     shape = RoundedCornerShape(16.dp),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 ) {
@@ -634,14 +756,15 @@ fun MusicScreen(
                                             Icon(Icons.Rounded.QueueMusic, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
                                         }
                                         Spacer(Modifier.width(14.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(pl.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(
-                                                "${pl.itemCount} item${if (pl.itemCount != 1) "s" else ""}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
+                                        Text(
+                                            text = pl.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
                                         IconButton(onClick = { onDeletePlaylist(pl.id) }) {
                                             Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.cd_delete), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
@@ -715,6 +838,7 @@ fun MusicScreen(
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 14.dp),
                                     color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
                                     shape = RoundedCornerShape(22.dp),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                                 ) {
@@ -792,6 +916,53 @@ fun MusicScreen(
                 }
             }
         }
+        }
+    }
+
+    if (selectionMode && selectedItems.isNotEmpty()) {
+        MultiSelectActionBar(
+            selectedCount = selectedItems.size,
+            onClear = { selectedUris = emptySet() },
+            onMerge = {
+                val chosen = selectedItems
+                selectedUris = emptySet()
+                onMergeAudio(chosen)
+            },
+            onMove = {
+                val chosen = selectedItems
+                selectedUris = emptySet()
+                onBatchMove(chosen)
+            },
+            onCopy = {
+                val chosen = selectedItems
+                selectedUris = emptySet()
+                onBatchCopy(chosen)
+            },
+            onShare = {
+                val chosen = selectedItems
+                selectedUris = emptySet()
+                onBatchShare(chosen)
+            },
+            onAddToPlaylist = {
+                val chosen = selectedItems
+                selectedUris = emptySet()
+                onBatchAddToPlaylist(chosen)
+            },
+            onLockToVault = {
+                val chosen = selectedItems
+                selectedUris = emptySet()
+                onBatchLockToVault(chosen)
+            },
+            onDelete = {
+                val chosen = selectedItems
+                selectedUris = emptySet()
+                onBatchDelete(chosen)
+            },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = (bottomContentPadding - 16.dp).coerceAtLeast(8.dp)),
+        )
+    }
     }
 
     if (showCreatePlaylistDialog) {
@@ -833,16 +1004,15 @@ private fun AudioGroupRow(
             )
         }
         Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(group.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                group.subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            text = group.name,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
@@ -857,6 +1027,7 @@ private fun EmptyMusicCard(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(20.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
@@ -896,27 +1067,19 @@ private fun MusicSavedItemRow(
         MediaThumbnail(
             item = item,
             cornerRadius = 10.dp,
-            showDurationBadge = false,
-            modifier = Modifier.size(52.dp),
+            showDurationBadge = true,
+            modifier = Modifier.size(60.dp),
         )
         Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                text = buildString {
-                    append(if (item.kind == MediaKind.VIDEO) "Video" else "Audio")
-                    append(" • ")
-                    append(item.artistOrFolder)
-                    if (item.durationMs > 0L) {
-                        append(" • ")
-                        append(formatDuration(item.durationMs))
-                    }
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
+        Text(
+            text = item.title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
         IconButton(onClick = onRemove) {
             Icon(
                 removeIcon,

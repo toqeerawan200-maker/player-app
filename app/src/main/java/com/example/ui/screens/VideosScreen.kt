@@ -35,17 +35,21 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +72,7 @@ import com.example.ui.LibraryUiState
 import com.example.ui.components.EmptyMediaState
 import com.example.ui.components.FolderRow
 import com.example.ui.components.MediaThumbnail
+import com.example.ui.components.MultiSelectActionBar
 import com.example.ui.components.NetworkStreamDialog
 import com.example.ui.components.PermissionGateCard
 import com.example.ui.components.SortOptionsSheet
@@ -91,10 +96,21 @@ fun VideosScreen(
     onAddToPlaylist: (MediaItemData) -> Unit,
     onAddToQueue: (MediaItemData) -> Unit,
     onLockToVault: (MediaItemData) -> Unit,
+    onEditVideo: (MediaItemData) -> Unit = {},
+    onMoveTo: (MediaItemData) -> Unit = {},
+    onCopyTo: (MediaItemData) -> Unit = {},
     onShare: (MediaItemData) -> Unit = {},
     onShowInfo: (MediaItemData) -> Unit = {},
     onRename: (MediaItemData) -> Unit = {},
     onDelete: (MediaItemData) -> Unit = {},
+    onSubtitles: (MediaItemData) -> Unit = {},
+    onMergeVideos: (List<MediaItemData>) -> Unit = {},
+    onBatchMove: (List<MediaItemData>) -> Unit = {},
+    onBatchCopy: (List<MediaItemData>) -> Unit = {},
+    onBatchShare: (List<MediaItemData>) -> Unit = {},
+    onBatchAddToPlaylist: (List<MediaItemData>) -> Unit = {},
+    onBatchLockToVault: (List<MediaItemData>) -> Unit = {},
+    onBatchDelete: (List<MediaItemData>) -> Unit = {},
     onOpenSettings: () -> Unit,
     safeModeEnabled: Boolean = false,
     onTurnSafeModeFeaturesBackOn: () -> Unit = {},
@@ -106,8 +122,13 @@ fun VideosScreen(
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var showSortSheet by rememberSaveable { mutableStateOf(false) }
     var showStreamDialog by rememberSaveable { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val selectionMode = selectedUris.isNotEmpty()
 
-    if (activeFolderPath != null) {
+    if (selectionMode) {
+        BackHandler { selectedUris = emptySet() }
+    } else if (activeFolderPath != null) {
         BackHandler { activeFolderPath = null }
     }
 
@@ -115,104 +136,140 @@ fun VideosScreen(
         libraryState.videoFolders.firstOrNull { it.path == activeFolderPath }
     }
     val displayedVideos = activeFolder?.items ?: libraryState.videos
+    val selectedItems = remember(displayedVideos, selectedUris) {
+        displayedVideos.filter { selectedUris.contains(it.uri) }
+    }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        // Header bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (activeFolder != null) {
-                IconButton(onClick = { activeFolderPath = null }) {
+    fun toggleSelect(uri: String) {
+        selectedUris = if (selectedUris.contains(uri)) selectedUris - uri else selectedUris + uri
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        com.example.ui.theme.VeloSharedTopBar(
+            title = activeFolder?.name ?: "VeloPlay",
+            titleColor = if (activeFolder != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+            showLogo = activeFolder == null,
+            onBack = if (activeFolder != null) ({ activeFolderPath = null }) else null,
+            actions = {
+                IconButton(
+                    onClick = { showSearch = !showSearch },
+                    modifier = Modifier.testTag("video_search_toggle"),
+                ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
+                        imageVector = if (showSearch) Icons.Rounded.Close else Icons.Rounded.Search,
+                        contentDescription = stringResource(R.string.cd_search),
                     )
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = activeFolder.name,
-                        style = MaterialTheme.typography.headlineSmall,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = "${activeFolder.count} video${if (activeFolder.count != 1) "s" else ""}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                IconButton(
+                    onClick = { showSortSheet = true },
+                    modifier = Modifier.testTag("video_sort_btn"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Sort,
+                        contentDescription = stringResource(R.string.cd_sort),
                     )
                 }
-            } else {
-                Image(
-                    painter = painterResource(R.drawable.ic_veloplay_mark),
-                    contentDescription = "VeloPlay Logo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
-                )
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "VeloPlay",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                Box {
+                    IconButton(
+                        onClick = { showOverflowMenu = true },
+                        modifier = Modifier.testTag("video_overflow_menu_btn"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = stringResource(R.string.cd_more_options),
+                        )
+                    }
+                    val theme = com.example.ui.theme.LocalAppTheme.current
+                    val menuColors = MenuDefaults.itemColors(
+                        textColor = theme.colors.onSurface,
+                        leadingIconColor = theme.colors.onSurface,
                     )
-                    Text(
-                        text = "${libraryState.videos.size} video${if (libraryState.videos.size != 1) "s" else ""} • ${libraryState.normalVideoFolderCount} folder${if (libraryState.normalVideoFolderCount != 1) "s" else ""}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary,
-                    )
+                    DropdownMenu(
+                        expanded = showOverflowMenu,
+                        onDismissRequest = { showOverflowMenu = false },
+                        containerColor = theme.colors.surfaceContainerHigh,
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (libraryState.isVideoGrid) "List view" else "Grid view",
+                                    fontWeight = FontWeight.Bold,
+                                    color = theme.colors.onSurface,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (libraryState.isVideoGrid) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                                    contentDescription = null,
+                                )
+                            },
+                            colors = menuColors,
+                            onClick = {
+                                showOverflowMenu = false
+                                onToggleLayout()
+                            },
+                            modifier = Modifier.testTag("video_layout_toggle"),
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "Open Video File",
+                                    fontWeight = FontWeight.Bold,
+                                    color = theme.colors.onSurface,
+                                )
+                            },
+                            leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
+                            colors = menuColors,
+                            onClick = {
+                                showOverflowMenu = false
+                                onOpenFile()
+                            },
+                            modifier = Modifier.testTag("video_open_file_btn"),
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "Stream URL",
+                                    fontWeight = FontWeight.Bold,
+                                    color = theme.colors.onSurface,
+                                )
+                            },
+                            leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
+                            colors = menuColors,
+                            onClick = {
+                                showOverflowMenu = false
+                                showStreamDialog = true
+                            },
+                            modifier = Modifier.testTag("video_stream_btn"),
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "Rescan Library",
+                                    fontWeight = FontWeight.Bold,
+                                    color = theme.colors.onSurface,
+                                )
+                            },
+                            leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
+                            colors = menuColors,
+                            onClick = {
+                                showOverflowMenu = false
+                                onRescan()
+                            },
+                            modifier = Modifier.testTag("video_rescan_btn"),
+                        )
+                    }
                 }
-            }
-            IconButton(
-                onClick = { showSearch = !showSearch },
-                modifier = Modifier.testTag("video_search_toggle"),
-            ) {
-                Icon(
-                    imageVector = if (showSearch) Icons.Rounded.Close else Icons.Rounded.Search,
-                    contentDescription = stringResource(R.string.cd_search),
-                )
-            }
-            IconButton(
-                onClick = onToggleLayout,
-                modifier = Modifier.testTag("video_layout_toggle"),
-            ) {
-                Icon(
-                    imageVector = if (libraryState.isVideoGrid) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                    contentDescription = "Switch layout",
-                )
-            }
-            IconButton(
-                onClick = { showSortSheet = true },
-                modifier = Modifier.testTag("video_sort_btn"),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Sort,
-                    contentDescription = stringResource(R.string.cd_sort),
-                )
-            }
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.testTag("video_open_settings_btn"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = "Open Settings",
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
-        com.example.ui.theme.ThemedTopBarAccentRule()
+            },
+        )
 
         AnimatedVisibility(visible = showSearch) {
             OutlinedTextField(
                 value = libraryState.searchQuery,
                 onValueChange = onSearchChange,
                 singleLine = true,
-                placeholder = { Text("Search videos or folders…") },
+                placeholder = { Text("Search videos or folders…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(Icons.Rounded.Search, null) },
                 trailingIcon = {
                     if (libraryState.searchQuery.isNotEmpty()) {
@@ -221,7 +278,7 @@ fun VideosScreen(
                         }
                     }
                 },
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(com.example.ui.theme.LocalAppTheme.current.shapes.cardCornerDp.coerceAtMost(18.dp)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -230,52 +287,16 @@ fun VideosScreen(
         }
 
         if (activeFolder == null) {
-            // Segmented Videos / Folders pill bar + quick utility chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SegmentedPillPair(
-                    leftLabel = stringResource(R.string.nav_videos),
-                    rightLabel = stringResource(R.string.label_folders),
-                    rightSelected = showFolders,
-                    onSelectLeft = { showFolders = false },
-                    onSelectRight = { showFolders = true },
-                )
-                Spacer(Modifier.weight(1f))
-                IconButton(
-                    onClick = onOpenFile,
-                    modifier = Modifier.testTag("video_open_file_btn"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FolderOpen,
-                        contentDescription = stringResource(R.string.cd_open_file),
-                        tint = MaterialTheme.colorScheme.secondary,
-                    )
-                }
-                IconButton(
-                    onClick = { showStreamDialog = true },
-                    modifier = Modifier.testTag("video_stream_btn"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Link,
-                        contentDescription = stringResource(R.string.cd_stream_url),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                IconButton(
-                    onClick = onRescan,
-                    modifier = Modifier.testTag("video_rescan_btn"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = stringResource(R.string.action_rescan),
-                    )
-                }
-            }
+            // Clean scrollable tab row so "Videos" and "Folders" are never squeezed or cut off
+            com.example.ui.theme.ThemedScrollableTabRow(
+                labels = listOf(
+                    stringResource(R.string.nav_videos),
+                    stringResource(R.string.label_folders),
+                ),
+                selectedIndex = if (showFolders) 1 else 0,
+                onSelect = { idx -> showFolders = idx == 1 },
+                testTags = listOf("videos_tab_videos", "videos_tab_folders"),
+            )
         }
 
         if (libraryState.isScanning) {
@@ -303,6 +324,7 @@ fun VideosScreen(
         if (safeModeEnabled) {
             Surface(
                 color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -367,19 +389,27 @@ fun VideosScreen(
 
             showFolders && activeFolder == null -> {
                 if (libraryState.videoFolders.isEmpty()) {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = bottomContentPadding),
-                    ) {
-                        item(key = "videos_empty_folders", contentType = "empty_state") {
-                            EmptyMediaState(
-                                title = stringResource(R.string.empty_videos_title),
-                                subtitle = stringResource(R.string.empty_videos_subtitle),
-                                primaryLabel = "Open Video",
-                                onPrimaryClick = onOpenFile,
-                                secondaryLabel = "Stream URL",
-                                onSecondaryClick = { showStreamDialog = true },
-                            )
+                    if (libraryState.isScanning) {
+                        com.example.ui.theme.ThemedSkeletonList(
+                            itemCount = 6,
+                            isWideMedia = true,
+                            modifier = Modifier.fillMaxSize().padding(top = 8.dp),
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = bottomContentPadding),
+                        ) {
+                            item(key = "videos_empty_folders", contentType = "empty_state") {
+                                EmptyMediaState(
+                                    title = stringResource(R.string.empty_videos_title),
+                                    subtitle = stringResource(R.string.empty_videos_subtitle),
+                                    primaryLabel = "Open Video",
+                                    onPrimaryClick = onOpenFile,
+                                    secondaryLabel = "Stream URL",
+                                    onSecondaryClick = { showStreamDialog = true },
+                                )
+                            }
                         }
                     }
                 } else {
@@ -398,19 +428,27 @@ fun VideosScreen(
             }
 
             displayedVideos.isEmpty() -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = bottomContentPadding),
-                ) {
-                    item(key = "videos_empty_list", contentType = "empty_state") {
-                        EmptyMediaState(
-                            title = stringResource(R.string.empty_videos_title),
-                            subtitle = stringResource(R.string.empty_videos_subtitle),
-                            primaryLabel = "Open Video",
-                            onPrimaryClick = onOpenFile,
-                            secondaryLabel = "Stream URL",
-                            onSecondaryClick = { showStreamDialog = true },
-                        )
+                if (libraryState.isScanning) {
+                    com.example.ui.theme.ThemedSkeletonList(
+                        itemCount = 6,
+                        isWideMedia = true,
+                        modifier = Modifier.fillMaxSize().padding(top = 8.dp),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = bottomContentPadding),
+                    ) {
+                        item(key = "videos_empty_list", contentType = "empty_state") {
+                            EmptyMediaState(
+                                title = stringResource(R.string.empty_videos_title),
+                                subtitle = stringResource(R.string.empty_videos_subtitle),
+                                primaryLabel = "Open Video",
+                                onPrimaryClick = onOpenFile,
+                                secondaryLabel = "Stream URL",
+                                onSecondaryClick = { showStreamDialog = true },
+                            )
+                        }
                     }
                 }
             }
@@ -432,7 +470,13 @@ fun VideosScreen(
                         VideoGridCard(
                             item = item,
                             progressFraction = libraryState.videoProgressFractions[item.uri] ?: 0f,
-                            onPlay = { onPlayQueue(displayedVideos, idx, true) },
+                            selected = selectedUris.contains(item.uri),
+                            selectionMode = selectionMode,
+                            onPlay = {
+                                if (selectionMode) toggleSelect(item.uri)
+                                else onPlayQueue(displayedVideos, idx, true)
+                            },
+                            onLongClick = { toggleSelect(item.uri) },
                         )
                     }
                 }
@@ -459,21 +503,81 @@ fun VideosScreen(
                             item = item,
                             isFavorite = favoriteUris.contains(item.uri),
                             progressFraction = libraryState.videoProgressFractions[item.uri] ?: 0f,
-                            onPlay = { onPlayQueue(displayedVideos, idx, true) },
+                            selected = selectedUris.contains(item.uri),
+                            selectionMode = selectionMode,
+                            onPlay = {
+                                if (selectionMode) toggleSelect(item.uri)
+                                else onPlayQueue(displayedVideos, idx, true)
+                            },
+                            onLongClick = { toggleSelect(item.uri) },
                             onPlayAsAudio = { onPlayQueue(displayedVideos, idx, false) },
+                            onEditVideo = { onEditVideo(item) },
                             onToggleFavorite = { onToggleFavorite(item) },
                             onAddToPlaylist = { onAddToPlaylist(item) },
                             onAddToQueue = { onAddToQueue(item) },
                             onLockToVault = { onLockToVault(item) },
+                            onMoveTo = { onMoveTo(item) },
+                            onCopyTo = { onCopyTo(item) },
                             onShare = { onShare(item) },
                             onShowInfo = { onShowInfo(item) },
                             onRename = { onRename(item) },
                             onDelete = { onDelete(item) },
+                            onOpenFolder = {
+                                showFolders = true
+                                activeFolderPath = item.folderPath
+                            },
+                            onSubtitles = { onSubtitles(item) },
                         )
                     }
                 }
             }
         }
+    }
+
+    if (selectionMode && selectedItems.isNotEmpty()) {
+        MultiSelectActionBar(
+            selectedCount = selectedItems.size,
+            onClear = { selectedUris = emptySet() },
+            onMerge = {
+                val chosen = selectedItems
+                selectedUris = emptySet()
+                onMergeVideos(chosen)
+            },
+            onMove = {
+                val chosen = selectedItems
+                selectedUris = emptySet()
+                onBatchMove(chosen)
+            },
+            onCopy = {
+                val chosen = selectedItems
+                selectedUris = emptySet()
+                onBatchCopy(chosen)
+            },
+            onShare = {
+                val chosen = selectedItems
+                selectedUris = emptySet()
+                onBatchShare(chosen)
+            },
+            onAddToPlaylist = {
+                val chosen = selectedItems
+                selectedUris = emptySet()
+                onBatchAddToPlaylist(chosen)
+            },
+            onLockToVault = {
+                val chosen = selectedItems
+                selectedUris = emptySet()
+                onBatchLockToVault(chosen)
+            },
+            onDelete = {
+                val chosen = selectedItems
+                selectedUris = emptySet()
+                onBatchDelete(chosen)
+            },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = (bottomContentPadding - 16.dp).coerceAtLeast(8.dp)),
+        )
+    }
     }
 
     if (showSortSheet) {
@@ -557,6 +661,8 @@ private fun ContinueWatchingStrip(
             text = stringResource(R.string.label_continue_watching),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
         LazyRow(
@@ -583,7 +689,8 @@ private fun ContinueWatchingStrip(
                         )
                         Text(
                             text = item.title,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),

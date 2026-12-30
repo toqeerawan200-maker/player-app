@@ -90,10 +90,11 @@ class MediaStoreScanner(private val context: Context) {
                         if (uriString.isBlank()) return@runCatching null
                         val displayName = if (nameCol >= 0) cursor.getString(nameCol) else null
                         val rawTitle = if (titleCol >= 0) cursor.getString(titleCol) else null
-                        val title = displayName?.substringBeforeLast(".")
-                            ?.takeIf { it.isNotBlank() }
-                            ?: rawTitle?.takeIf { it.isNotBlank() }
-                            ?: "Video $id"
+                        val title = MediaMetadataSanitizer.cleanTitle(
+                            rawTitle = rawTitle,
+                            displayName = displayName,
+                            fallback = "Video $id",
+                        )
                         val rawPath = if (pathCol >= 0) cursor.getString(pathCol).orEmpty() else ""
                         val hiddenEntry = isHiddenMediaEntry(displayName, rawTitle, rawPath)
                         if (!includeHiddenFiles && hiddenEntry) {
@@ -227,13 +228,15 @@ class MediaStoreScanner(private val context: Context) {
                         if (uriString.isBlank()) return@runCatching null
                         val rawTitle = if (titleCol >= 0) cursor.getString(titleCol) else null
                         val displayName = if (nameCol >= 0) cursor.getString(nameCol) else null
-                        val title = rawTitle?.takeIf { it.isNotBlank() && it != "<unknown>" }
-                            ?: displayName?.substringBeforeLast(".")?.takeIf { it.isNotBlank() }
-                            ?: "Track $id"
+                        val title = MediaMetadataSanitizer.cleanTitle(
+                            rawTitle = rawTitle,
+                            displayName = displayName,
+                            fallback = "Track $id",
+                        )
                         val rawArtist = if (artistCol >= 0) cursor.getString(artistCol) else null
-                        val artist = rawArtist?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Artist"
+                        val artist = MediaMetadataSanitizer.cleanArtist(rawArtist)
                         val rawAlbum = if (albumCol >= 0) cursor.getString(albumCol) else null
-                        val albumName = rawAlbum?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Album"
+                        val albumName = MediaMetadataSanitizer.cleanAlbum(rawAlbum)
                         val albumId = if (albumIdCol >= 0) cursor.getLong(albumIdCol).coerceAtLeast(0L) else 0L
                         val albumArtUri = if (albumId > 0L) {
                             runCatching {

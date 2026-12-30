@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.LruCache
 import androidx.annotation.OptIn
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
@@ -19,8 +20,11 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Contrast
 import androidx.media3.effect.Crop
+import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.RgbAdjustment
 import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.transformer.Composition
@@ -51,8 +55,10 @@ import kotlin.math.roundToInt
 @OptIn(UnstableApi::class)
 object VideoEditorEngine {
 
+    private val thumbnailStripCache = LruCache<String, List<Bitmap>>(6)
+
     /**
-     * Loads a small thumbnail strip for trim preview bars safely on IO dispatcher.
+     * Loads a small cached thumbnail strip for trim preview bars safely on IO dispatcher.
      */
     suspend fun loadVideoPreviewFrames(
         context: Context,
@@ -60,6 +66,10 @@ object VideoEditorEngine {
         durationMs: Long,
         count: Int = 8,
     ): List<Bitmap> = withContext(Dispatchers.IO) {
+        val key = "${uri}_$count"
+        thumbnailStripCache.get(key)?.takeIf { it.isNotEmpty() && it.none { bmp -> bmp.isRecycled } }?.let {
+            return@withContext it
+        }
         val retriever = MediaMetadataRetriever()
         val frames = mutableListOf<Bitmap>()
         try {
@@ -71,12 +81,21 @@ object VideoEditorEngine {
                 val timeUs = (i * step + step / 2).coerceAtMost(safeDur - 100L) * 1000L
                 val raw = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 if (raw != null) {
-                    val targetW = 160
-                    val targetH = ((raw.height.toFloat() / raw.width.coerceAtLeast(1)) * targetW).roundToInt().coerceIn(60, 180)
+                    val targetW = 144
+                    val targetH = ((raw.height.toFloat() / raw.width.coerceAtLeast(1)) * targetW).roundToInt().coerceIn(56, 144)
                     val scaled = Bitmap.createScaledBitmap(raw, targetW, targetH, true)
                     if (scaled !== raw) raw.recycle()
-                    frames.add(scaled)
+                    val rgb565 = scaled.copy(Bitmap.Config.RGB_565, false)
+                    if (rgb565 != null) {
+                        if (rgb565 !== scaled) scaled.recycle()
+                        frames.add(rgb565)
+                    } else {
+                        frames.add(scaled)
+                    }
                 }
+            }
+            if (frames.isNotEmpty()) {
+                thumbnailStripCache.put(key, frames)
             }
         } catch (_: Throwable) {
             // Return whatever frames succeeded
@@ -84,6 +103,10 @@ object VideoEditorEngine {
             runCatching { retriever.release() }
         }
         frames
+    }
+
+    fun clearPreviewCache() {
+        thumbnailStripCache.evictAll()
     }
 
     suspend fun loadSingleFrame(
@@ -273,6 +296,7 @@ object VideoEditorEngine {
     }
 
     fun cropEffect(sourceWidth: Int, sourceHeight: Int, targetAspect: CropAspect): List<Effect> {
+        if (targetAspect == CropAspect.FREE || targetAspect.ratio <= 0f) return emptyList()
         if (sourceWidth <= 0 || sourceHeight <= 0) return emptyList()
         val srcRatio = sourceWidth.toFloat() / sourceHeight.toFloat()
         val tgtRatio = targetAspect.ratio
@@ -283,6 +307,33 @@ object VideoEditorEngine {
             val keep = (srcRatio / tgtRatio).coerceIn(0.2f, 1f)
             listOf(Crop(-1f, 1f, -keep, keep))
         }
+    }
+
+    fun freeCropEffect(leftInset: Float, rightInset: Float, topInset: Float, bottomInset: Float): List<Effect> {
+        val l = (-1f + (leftInset.coerceIn(0f, 0.45f) * 2f))
+        val r = (1f - (rightInset.coerceIn(0f, 0.45f) * 2f))
+        val b = (-1f + (bottomInset.coerceIn(0f, 0.45f) * 2f))
+        val t = (1f - (topInset.coerceIn(0f, 0.45f) * 2f))
+        if (l <= -0.99f && r >= 0.99f && b <= -0.99f && t >= 0.99f) return emptyList()
+        if (r - l < 0.2f || t - b < 0.2f) return emptyList()
+        return listOf(Crop(l, r, b, t))
+    }
+
+    fun colorEffects(params: VideoColorParams): List<Effect> {
+        if (params.isIdentity) return emptyList()
+        val list = mutableListOf<Effect>()
+        if (kotlin.math.abs(params.brightness) >= 0.01f) {
+            val scale = (1f + params.brightness).coerceIn(0.4f, 1.75f)
+            list.add(RgbAdjustment.Builder().setRedScale(scale).setGreenScale(scale).setBlueScale(scale).build())
+        }
+        if (kotlin.math.abs(params.contrast) >= 0.01f) {
+            list.add(Contrast(params.contrast.coerceIn(-0.6f, 0.6f)))
+        }
+        if (kotlin.math.abs(params.saturation) >= 0.01f) {
+            // HslAdjustment expects saturation adjustment in [-100, 100]
+            list.add(HslAdjustment.Builder().adjustSaturation((params.saturation * 100f).coerceIn(-100f, 100f)).build())
+        }
+        return list
     }
 
     fun speedEffects(speed: Float): Pair<List<AudioProcessor>, List<Effect>> {
@@ -296,6 +347,176 @@ object VideoEditorEngine {
 
     fun volumeAudioProcessor(gainMultiplier: Float): AudioProcessor {
         return PcmGainAudioProcessor(gainMultiplier.coerceIn(0f, 3f))
+    }
+
+    /**
+     * Splits a video cleanly into 2 parts at [splitMs] using fast keyframe muxing.
+     */
+    suspend fun splitAtPosition(
+        context: Context,
+        sourceUri: Uri,
+        baseTitle: String,
+        durationMs: Long,
+        splitMs: Long,
+        onProgress: (Float) -> Unit,
+    ): Result<ExportOutput> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(durationMs > 1200L) { "Video is too short to split." }
+            val safeSplit = splitMs.coerceIn(500L, durationMs - 500L)
+            MediaOutputStore.ensureEnoughSpace(context)
+            val temp1 = MediaOutputStore.newTempFile(context, "split_a", "mp4")
+            val temp2 = MediaOutputStore.newTempFile(context, "split_b", "mp4")
+            try {
+                fastMuxTrim(context, sourceUri, 0L, safeSplit * 1000L, temp1) { p -> onProgress(p * 0.48f) }
+                currentCoroutineContext().ensureActive()
+                val name1 = MediaOutputStore.uniqueDisplayName(baseTitle, "part1", "mp4")
+                val out1 = MediaOutputStore.publishVideoToMediaStore(context, temp1, name1, "video/mp4", safeSplit)
+
+                fastMuxTrim(context, sourceUri, safeSplit * 1000L, durationMs * 1000L, temp2) { p ->
+                    onProgress(0.50f + p * 0.48f)
+                }
+                val name2 = MediaOutputStore.uniqueDisplayName(baseTitle, "part2", "mp4")
+                val out2 = MediaOutputStore.publishVideoToMediaStore(context, temp2, name2, "video/mp4", durationMs - safeSplit)
+                onProgress(1f)
+                out1.copy(extraOutputs = listOf(out1.displayName, out2.displayName))
+            } finally {
+                runCatching { temp1.delete() }
+                runCatching { temp2.delete() }
+            }
+        }
+    }
+
+    /**
+     * Unified single-pass Media3 Transformer export supporting trim, merge clips, flip/mirror,
+     * rotate, crop (preset or free), color grading, speed, volume/mute, fade in/out, and compression.
+     * Saves to Movies/VeloPlay via MediaStore and never overwrites the original file.
+     */
+    suspend fun exportEditedVideo(
+        context: Context,
+        spec: VideoEditSpec,
+        onProgress: (Float) -> Unit,
+    ): Result<ExportOutput> = withContext(Dispatchers.IO) {
+        runCatching {
+            val primaryUri = Uri.parse(spec.sourceUri)
+            val hasTrim = spec.durationMs > 0L &&
+                (spec.trimStartMs > 150L || (spec.trimEndMs > 0L && spec.trimEndMs < spec.durationMs - 150L))
+            val effectiveStartMs = if (hasTrim) spec.trimStartMs.coerceAtLeast(0L) else 0L
+            val effectiveEndMs = if (hasTrim && spec.trimEndMs > effectiveStartMs + 200L) {
+                spec.trimEndMs
+            } else {
+                spec.durationMs
+            }
+            val effectiveDurMs = (effectiveEndMs - effectiveStartMs).coerceAtLeast(0L)
+            val videoEffects = mutableListOf<Effect>()
+            val audioProcessors = mutableListOf<AudioProcessor>()
+
+            if (spec.flipHorizontal || spec.flipVertical) {
+                videoEffects.addAll(mirrorEffect(spec.flipHorizontal, spec.flipVertical))
+            }
+            val rot = ((spec.rotationDegrees % 360) + 360) % 360
+            if (rot != 0) {
+                videoEffects.addAll(rotateEffect(rot.toFloat()))
+            }
+            if (spec.cropAspect != CropAspect.FREE) {
+                videoEffects.addAll(cropEffect(spec.sourceWidth, spec.sourceHeight, spec.cropAspect))
+            } else {
+                videoEffects.addAll(freeCropEffect(spec.freeCropLeft, spec.freeCropRight, spec.freeCropTop, spec.freeCropBottom))
+            }
+            videoEffects.addAll(colorEffects(spec.colorParams))
+
+            val speedSafe = spec.speed.coerceIn(0.25f, 4f)
+            if (kotlin.math.abs(speedSafe - 1f) >= 0.02f) {
+                val (sa, sv) = speedEffects(speedSafe)
+                audioProcessors.addAll(sa)
+                videoEffects.addAll(sv)
+            }
+            val gain = (spec.volumePercent / 100f).coerceIn(0f, 3f)
+            val hasAudioEnvelope = kotlin.math.abs(gain - 1f) >= 0.02f || spec.fadeInMs > 0L || spec.fadeOutMs > 0L
+            if (!spec.mute && hasAudioEnvelope) {
+                val scaledDurMs = if (effectiveDurMs > 0L) (effectiveDurMs / speedSafe).toLong() else 0L
+                audioProcessors.add(
+                    PcmGainAudioProcessor(
+                        gain = gain,
+                        fadeInMs = spec.fadeInMs.coerceIn(0L, 10_000L),
+                        fadeOutMs = spec.fadeOutMs.coerceIn(0L, 10_000L),
+                        approxTotalDurationMs = scaledDurMs,
+                    ),
+                )
+            }
+
+            if (spec.compressPreset != null) {
+                videoEffects.add(Presentation.createForHeight(spec.compressPreset.heightPx))
+            } else if (spec.extraClipUris.isNotEmpty()) {
+                videoEffects.add(Presentation.createForHeight(720))
+            }
+
+            val nothingModified = !hasTrim &&
+                spec.extraClipUris.isEmpty() &&
+                videoEffects.isEmpty() &&
+                audioProcessors.isEmpty() &&
+                !spec.mute &&
+                spec.compressPreset == null
+
+            MediaOutputStore.ensureEnoughSpace(context, if (spec.extraClipUris.isNotEmpty()) 96L * 1024L * 1024L else 48L * 1024L * 1024L)
+            val tempFile = MediaOutputStore.newTempFile(context, "edited", "mp4")
+            try {
+                if (hasTrim && nothingModified.not() && spec.extraClipUris.isEmpty() && videoEffects.isEmpty() && audioProcessors.isEmpty() && !spec.mute) {
+                    fastMuxTrim(context, primaryUri, effectiveStartMs * 1000L, effectiveEndMs * 1000L, tempFile, onProgress)
+                } else {
+                    val primaryItemBuilder = MediaItem.Builder().setUri(primaryUri)
+                    if (hasTrim && effectiveEndMs > effectiveStartMs + 200L) {
+                        primaryItemBuilder.setClippingConfiguration(
+                            MediaItem.ClippingConfiguration.Builder()
+                                .setStartPositionMs(effectiveStartMs)
+                                .setEndPositionMs(effectiveEndMs)
+                                .build(),
+                        )
+                    }
+                    val editedList = mutableListOf<EditedMediaItem>()
+                    editedList.add(
+                        EditedMediaItem.Builder(primaryItemBuilder.build())
+                            .setRemoveAudio(spec.mute)
+                            .setEffects(Effects(audioProcessors, videoEffects))
+                            .build(),
+                    )
+                    val mergeHeight = spec.compressPreset?.heightPx ?: 720
+                    spec.extraClipUris.forEach { extraStr ->
+                        val extraEffects = mutableListOf<Effect>(Presentation.createForHeight(mergeHeight))
+                        val extraAudio = if (!spec.mute && kotlin.math.abs(gain - 1f) >= 0.02f) {
+                            listOf(PcmGainAudioProcessor(gain))
+                        } else emptyList()
+                        editedList.add(
+                            EditedMediaItem.Builder(MediaItem.fromUri(Uri.parse(extraStr)))
+                                .setRemoveAudio(spec.mute)
+                                .setEffects(Effects(extraAudio, extraEffects))
+                                .build(),
+                        )
+                    }
+                    runTransformer(
+                        context = context,
+                        composition = Composition.Builder(EditedMediaItemSequence.Builder(editedList).build()).build(),
+                        outputFile = tempFile,
+                        videoBitrate = spec.compressPreset?.videoBitrate,
+                        onProgress = onProgress,
+                    )
+                }
+                val suffix = when {
+                    spec.extraClipUris.isNotEmpty() -> "merged"
+                    spec.compressPreset != null -> "compressed"
+                    else -> "edited"
+                }
+                val name = MediaOutputStore.uniqueDisplayName(spec.baseTitle, suffix, "mp4")
+                MediaOutputStore.publishVideoToMediaStore(
+                    context = context,
+                    sourceTempFile = tempFile,
+                    displayName = name,
+                    mimeType = "video/mp4",
+                    durationMs = if (speedSafe > 0f) (effectiveDurMs / speedSafe).toLong() else effectiveDurMs,
+                )
+            } finally {
+                runCatching { tempFile.delete() }
+            }
+        }
     }
 
     suspend fun extractAudio(
@@ -547,15 +768,31 @@ object VideoEditorEngine {
     }
 
     /**
-     * Lightweight PCM 16-bit gain processor for Media3 Transformer volume adjustment (0%..300%).
+     * Lightweight PCM 16-bit gain & optional fade-in/out processor for Media3 Transformer.
      */
-    private class PcmGainAudioProcessor(private val gain: Float) : BaseAudioProcessor() {
+    private class PcmGainAudioProcessor(
+        private val gain: Float,
+        private val fadeInMs: Long = 0L,
+        private val fadeOutMs: Long = 0L,
+        private val approxTotalDurationMs: Long = 0L,
+    ) : BaseAudioProcessor() {
+        private var processedFrames: Long = 0L
+        private var sampleRate: Int = 44100
+        private var channelCount: Int = 2
+
         override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
             return if (inputAudioFormat.encoding == androidx.media3.common.C.ENCODING_PCM_16BIT) {
+                sampleRate = inputAudioFormat.sampleRate.coerceAtLeast(8000)
+                channelCount = inputAudioFormat.channelCount.coerceAtLeast(1)
+                processedFrames = 0L
                 inputAudioFormat
             } else {
                 AudioProcessor.AudioFormat.NOT_SET
             }
+        }
+
+        override fun onFlush() {
+            processedFrames = 0L
         }
 
         override fun queueInput(inputBuffer: ByteBuffer) {
@@ -564,10 +801,31 @@ object VideoEditorEngine {
             val out = replaceOutputBuffer(remaining)
             out.order(ByteOrder.LITTLE_ENDIAN)
             inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
+
+            val fadeInFrames = ((fadeInMs / 1000f) * sampleRate).toLong().coerceAtLeast(0L)
+            val totalFrames = ((approxTotalDurationMs / 1000f) * sampleRate).toLong().coerceAtLeast(0L)
+            val fadeOutFrames = if (totalFrames > 0L) ((fadeOutMs / 1000f) * sampleRate).toLong().coerceIn(0L, totalFrames / 2) else 0L
+            val bytesPerFrame = channelCount * 2
+
+            while (inputBuffer.remaining() >= bytesPerFrame) {
+                var env = gain
+                if (fadeInFrames > 0L && processedFrames < fadeInFrames) {
+                    env *= processedFrames.toFloat() / fadeInFrames.toFloat()
+                }
+                if (fadeOutFrames > 0L && totalFrames > 0L && processedFrames >= totalFrames - fadeOutFrames) {
+                    env *= ((totalFrames - processedFrames).coerceAtLeast(0L)).toFloat() / fadeOutFrames.toFloat()
+                }
+                for (c in 0 until channelCount) {
+                    val sample = inputBuffer.short.toInt()
+                    val scaled = (sample * env).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                    out.putShort(scaled.toShort())
+                }
+                processedFrames++
+            }
+            // Drain any stray bytes
             while (inputBuffer.remaining() >= 2) {
                 val sample = inputBuffer.short.toInt()
-                val scaled = (sample * gain).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                out.putShort(scaled.toShort())
+                out.putShort((sample * gain).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
             }
             out.flip()
         }

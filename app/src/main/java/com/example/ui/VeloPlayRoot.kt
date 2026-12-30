@@ -80,6 +80,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -105,6 +106,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.VeloPlayApp
 import com.example.data.model.AudioPlayerStyle
+import com.example.data.model.HdrMode
 import com.example.data.model.MediaItemData
 import com.example.data.model.MediaKind
 import com.example.data.model.VisualizerStyle
@@ -112,6 +114,7 @@ import com.example.data.repository.HiddenMediaScanner
 import com.example.player.MediaFileOperations
 import com.example.player.RecompDiagnostics
 import com.example.player.ShakeToSkipDetector
+import com.example.editor.RingtoneTarget
 import com.example.ui.components.AddToPlaylistSheet
 import com.example.ui.components.BrandSplashScreen
 import com.example.ui.components.CustomVolumeHud
@@ -120,13 +123,16 @@ import com.example.ui.components.LyricsTagEditorSheet
 import com.example.ui.components.MediaInfoDialog
 import com.example.ui.components.MediaPermissionHelper
 import com.example.ui.components.MiniPlayerBar
+import com.example.ui.components.MoveCopyFolderDialog
 import com.example.ui.components.ProAudioBottomSheet
 import com.example.ui.components.QueueBottomSheet
 import com.example.ui.components.RenameMediaDialog
+import com.example.ui.components.SetRingtoneDialog
 import com.example.ui.components.SleepTimerSheet
 import com.example.ui.components.VaultPinDialog
 import com.example.ui.components.VeloAtmosphereBackground
 import com.example.ui.components.formatFileSize
+import com.example.ui.screens.AudioEditorScreen
 import com.example.ui.screens.AudioPlayerSheet
 import com.example.ui.screens.CarModeScreen
 import com.example.ui.screens.DuplicateFilesDialog
@@ -138,6 +144,7 @@ import com.example.ui.screens.RecycleBinDialog
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.ThemesScreen
 import com.example.ui.screens.ToolsScreen
+import com.example.ui.screens.VideoEditorScreen
 import com.example.ui.screens.VideoPlayerScreen
 import com.example.ui.screens.VideosScreen
 import com.example.ui.theme.AppThemeId
@@ -145,6 +152,7 @@ import com.example.ui.theme.IslamicOccasionAdvisor
 import com.example.ui.theme.LocalAppTheme
 import com.example.ui.theme.ThemedBottomNavBar
 import com.example.ui.theme.ThemedNavItem
+import com.example.ui.theme.ThemedNavigationRail
 import com.example.ui.theme.themedCardBorder
 import com.example.editor.AudioToolKind
 import com.example.editor.EditorExportState
@@ -206,6 +214,16 @@ fun VeloPlayRoot(
     var showThemesScreen by rememberSaveable { mutableStateOf(false) }
     var activeVideoTool by rememberSaveable { mutableStateOf<VideoToolKind?>(null) }
     var activeAudioTool by rememberSaveable { mutableStateOf<AudioToolKind?>(null) }
+    var videoEditorClips by remember { mutableStateOf<List<MediaItemData>?>(null) }
+    var audioEditorTracks by remember { mutableStateOf<List<MediaItemData>?>(null) }
+    var tagEditorItem by remember { mutableStateOf<MediaItemData?>(null) }
+    var ringtoneTargetItem by remember { mutableStateOf<MediaItemData?>(null) }
+    var pendingRingtoneAction by remember { mutableStateOf<Pair<MediaItemData, RingtoneTarget>?>(null) }
+    var moveCopyTargets by remember { mutableStateOf<List<MediaItemData>?>(null) }
+    var moveCopyIsMove by remember { mutableStateOf(false) }
+    var moveCopyBusy by remember { mutableStateOf(false) }
+    var moveCopyProgress by remember { mutableFloatStateOf(0f) }
+    var moveCopyError by remember { mutableStateOf<String?>(null) }
     val exportCoordinator = remember { EditorExportCoordinator() }
     var pendingHiddenAccessRescan by rememberSaveable { mutableStateOf(false) }
     var mediaInfoItem by remember { mutableStateOf<MediaItemData?>(null) }
@@ -280,7 +298,7 @@ fun VeloPlayRoot(
     // Only run PCM DFT when screen is on, app is in foreground, audio is playing,
     // and a visualizer-capable surface is actually visible.
     val isVisualizerSurfaceVisible = showAudioSheet ||
-        selectedTab == AppTab.EQ ||
+        showProAudioSheet ||
         selectedTab == AppTab.SETTINGS
     LaunchedEffect(isScreenOn, isAppForeground, rootPlayback.isPlaying, isVisualizerSurfaceVisible) {
         viewModel.setVisualizerVisible(
@@ -421,6 +439,82 @@ fun VeloPlayRoot(
         }
     }
 
+    val writeSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) {
+        val pending = pendingRingtoneAction
+        pendingRingtoneAction = null
+        if (pending != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && Settings.System.canWrite(context)) {
+            when (val res = MediaFileOperations.setAsRingtone(context, pending.first, pending.second)) {
+                is MediaFileOperations.RingtoneOutcome.Applied -> {
+                    coroutineScope.launch { snackbarHostState.showSnackbar("Set as ${res.target.label}") }
+                }
+                is MediaFileOperations.RingtoneOutcome.Failed -> {
+                    coroutineScope.launch { snackbarHostState.showSnackbar(res.reason) }
+                }
+                is MediaFileOperations.RingtoneOutcome.NeedsWriteSettings -> Unit
+            }
+        }
+    }
+
+    val moveCopySafTreeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { treeUri ->
+        val targets = moveCopyTargets ?: return@rememberLauncherForActivityResult
+        if (treeUri == null) return@rememberLauncherForActivityResult
+        val isMove = moveCopyIsMove
+        moveCopyBusy = true
+        moveCopyProgress = 0f
+        moveCopyError = null
+        coroutineScope.launch {
+            val outcome = MediaFileOperations.transferMediaToSafTree(
+                context = context,
+                items = targets,
+                treeUri = treeUri,
+                deleteSourceAfterCopy = isMove,
+                onProgress = { moveCopyProgress = it },
+            )
+            moveCopyBusy = false
+            when (outcome) {
+                is MediaFileOperations.TransferOutcome.Completed -> {
+                    moveCopyTargets = null
+                    viewModel.scanMedia()
+                    snackbarHostState.showSnackbar(
+                        "${if (outcome.moved) "Moved" else "Copied"} ${outcome.count} item(s) to ${outcome.targetFolder}",
+                    )
+                }
+                is MediaFileOperations.TransferOutcome.NeedsSourceDeleteConfirmation -> {
+                    moveCopyTargets = null
+                    runCatching {
+                        deleteConfirmLauncher.launch(IntentSenderRequest.Builder(outcome.intentSender).build())
+                    }
+                    snackbarHostState.showSnackbar("Copied ${outcome.copiedCount} item(s). Confirm removing originals.")
+                }
+                is MediaFileOperations.TransferOutcome.Failed -> {
+                    moveCopyError = outcome.reason
+                }
+            }
+        }
+    }
+
+    val applyRingtoneWithPrompt: (MediaItemData, RingtoneTarget) -> Unit = { item, target ->
+        when (val out = MediaFileOperations.setAsRingtone(context, item, target)) {
+            is MediaFileOperations.RingtoneOutcome.Applied -> {
+                coroutineScope.launch { snackbarHostState.showSnackbar("Set as ${out.target.label}") }
+            }
+            is MediaFileOperations.RingtoneOutcome.NeedsWriteSettings -> {
+                pendingRingtoneAction = item to target
+                runCatching { writeSettingsLauncher.launch(out.permissionIntent) }
+                    .onFailure {
+                        coroutineScope.launch { snackbarHostState.showSnackbar("Enable Modify System Settings to set tones") }
+                    }
+            }
+            is MediaFileOperations.RingtoneOutcome.Failed -> {
+                coroutineScope.launch { snackbarHostState.showSnackbar(out.reason) }
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         viewModel.onPermissionStatusChanged(MediaPermissionHelper.hasMediaAccess(context))
     }
@@ -438,6 +532,7 @@ fun VeloPlayRoot(
 
             Scaffold(
                 containerColor = Color.Transparent,
+                contentColor = LocalAppTheme.current.colors.onBackground,
                 contentWindowInsets = WindowInsets.safeDrawing,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 bottomBar = {
@@ -499,24 +594,6 @@ fun VeloPlayRoot(
                                     onClick = { viewModel.selectTab(AppTab.MUSIC) },
                                 ),
                                 ThemedNavItem(
-                                    id = "tools",
-                                    label = stringResource(R.string.nav_tools),
-                                    selectedIcon = Icons.Rounded.Build,
-                                    unselectedIcon = Icons.Outlined.Build,
-                                    selected = selectedTab == AppTab.TOOLS,
-                                    testTag = "nav_tab_tools",
-                                    onClick = { viewModel.selectTab(AppTab.TOOLS) },
-                                ),
-                                ThemedNavItem(
-                                    id = "eq",
-                                    label = stringResource(R.string.nav_eq),
-                                    selectedIcon = Icons.Rounded.Equalizer,
-                                    unselectedIcon = Icons.Outlined.Equalizer,
-                                    selected = selectedTab == AppTab.EQ,
-                                    testTag = "nav_tab_eq",
-                                    onClick = { viewModel.selectTab(AppTab.EQ) },
-                                ),
-                                ThemedNavItem(
                                     id = "settings",
                                     label = stringResource(R.string.nav_settings),
                                     selectedIcon = Icons.Rounded.Settings,
@@ -540,38 +617,38 @@ fun VeloPlayRoot(
                         .padding(innerPadding),
                 ) {
                     if (useRail && !showVideoFullscreen && !inPipMode) {
-                        NavigationRail(containerColor = LocalAppTheme.current.navBarColor) {
-                            NavigationRailItem(
-                                selected = selectedTab == AppTab.VIDEOS,
-                                onClick = { viewModel.selectTab(AppTab.VIDEOS) },
-                                icon = { Icon(Icons.Rounded.VideoLibrary, null) },
-                                label = { Text(stringResource(R.string.nav_videos)) },
-                            )
-                            NavigationRailItem(
-                                selected = selectedTab == AppTab.MUSIC,
-                                onClick = { viewModel.selectTab(AppTab.MUSIC) },
-                                icon = { Icon(Icons.Rounded.LibraryMusic, null) },
-                                label = { Text(stringResource(R.string.nav_music)) },
-                            )
-                            NavigationRailItem(
-                                selected = selectedTab == AppTab.TOOLS,
-                                onClick = { viewModel.selectTab(AppTab.TOOLS) },
-                                icon = { Icon(Icons.Rounded.Build, null) },
-                                label = { Text(stringResource(R.string.nav_tools)) },
-                            )
-                            NavigationRailItem(
-                                selected = selectedTab == AppTab.EQ,
-                                onClick = { viewModel.selectTab(AppTab.EQ) },
-                                icon = { Icon(Icons.Rounded.Equalizer, null) },
-                                label = { Text(stringResource(R.string.nav_eq)) },
-                            )
-                            NavigationRailItem(
-                                selected = selectedTab == AppTab.SETTINGS,
-                                onClick = { viewModel.selectTab(AppTab.SETTINGS) },
-                                icon = { Icon(Icons.Rounded.Settings, null) },
-                                label = { Text(stringResource(R.string.nav_settings)) },
-                            )
-                        }
+                        ThemedNavigationRail(
+                            items = listOf(
+                                ThemedNavItem(
+                                    id = "videos",
+                                    label = stringResource(R.string.nav_videos),
+                                    selectedIcon = Icons.Rounded.VideoLibrary,
+                                    unselectedIcon = Icons.Outlined.VideoLibrary,
+                                    selected = selectedTab == AppTab.VIDEOS,
+                                    testTag = "rail_videos",
+                                    onClick = { viewModel.selectTab(AppTab.VIDEOS) },
+                                ),
+                                ThemedNavItem(
+                                    id = "music",
+                                    label = stringResource(R.string.nav_music),
+                                    selectedIcon = Icons.Rounded.LibraryMusic,
+                                    unselectedIcon = Icons.Outlined.LibraryMusic,
+                                    selected = selectedTab == AppTab.MUSIC,
+                                    testTag = "rail_music",
+                                    onClick = { viewModel.selectTab(AppTab.MUSIC) },
+                                ),
+                                ThemedNavItem(
+                                    id = "settings",
+                                    label = stringResource(R.string.nav_settings),
+                                    selectedIcon = Icons.Rounded.Settings,
+                                    unselectedIcon = Icons.Outlined.Settings,
+                                    selected = selectedTab == AppTab.SETTINGS,
+                                    testTag = "rail_settings",
+                                    onClick = { viewModel.selectTab(AppTab.SETTINGS) },
+                                ),
+                            ),
+                            showLabels = rootChrome.showTabLabels,
+                        )
                     }
 
                     Column(modifier = Modifier.weight(1f).fillMaxSize()) {
@@ -598,6 +675,7 @@ fun VeloPlayRoot(
                                 Surface(
                                     shape = RoundedCornerShape(theme.shapes.cardCornerDp.coerceAtMost(20.dp)),
                                     color = theme.cardColor,
+                                    contentColor = theme.colors.onSurface,
                                     border = themedCardBorder(theme, highlighted = true),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -676,6 +754,38 @@ fun VeloPlayRoot(
                                 onOpenFile = { openMediaLauncher.launch(arrayOf("video/*", "audio/*")) },
                                 onShowInfo = { mediaInfoItem = it },
                                 onRename = { renameTargetItem = it },
+                                onEditVideo = { videoEditorClips = listOf(it) },
+                                onMergeVideos = { clips -> videoEditorClips = clips },
+                                onMoveTo = { items ->
+                                    moveCopyIsMove = true
+                                    moveCopyError = null
+                                    moveCopyProgress = 0f
+                                    moveCopyTargets = items
+                                },
+                                onCopyTo = { items ->
+                                    moveCopyIsMove = false
+                                    moveCopyError = null
+                                    moveCopyProgress = 0f
+                                    moveCopyTargets = items
+                                },
+                                onPickSubtitles = { item ->
+                                    viewModel.playerController.playQueue(
+                                        items = listOf(item),
+                                        startIndex = 0,
+                                        openVideoFullscreen = true,
+                                        openAudioSheet = false,
+                                    )
+                                    openSubtitleLauncher.launch(
+                                        arrayOf(
+                                            "application/x-subrip",
+                                            "text/vtt",
+                                            "text/x-ssa",
+                                            "text/x-ass",
+                                            "text/plain",
+                                            "application/octet-stream",
+                                        ),
+                                    )
+                                },
                                 onLaunchDeleteConfirm = { intentSender ->
                                     runCatching {
                                         deleteConfirmLauncher.launch(
@@ -704,39 +814,25 @@ fun VeloPlayRoot(
                                     showVaultPinDialog = true
                                 },
                                 onOpenSleepTimer = { showSleepSheet = true },
-                                modifier = contentModifier,
-                            )
-
-                            AppTab.TOOLS -> ToolsTabHost(
-                                viewModel = viewModel,
-                                hasActiveMedia = rootPlayback.hasActiveMedia,
-                                bottomContentPadding = bottomPaddingForLists,
-                                snackbarHostState = snackbarHostState,
-                                onPickVideoToConvert = { pickVideoToConvertLauncher.launch(arrayOf("video/*")) },
-                                onPickSubtitleFile = { openSubtitleLauncher.launch(arrayOf("*/*")) },
-                                onOpenSleepTimer = { showSleepSheet = true },
-                                onOpenNetworkStream = { showNetworkStreamDialog = true },
-                                onImportM3u = { importM3uLauncher.launch(arrayOf("*/*")) },
-                                onExportM3u = { exportM3uLauncher.launch("veloplay_playlists.m3u") },
-                                onOpenHistory = { showHistoryDialog = true },
-                                onOpenRecycleBin = { showRecycleBinDialog = true },
-                                onOpenDuplicateFinder = {
-                                    viewModel.runDuplicateScan()
-                                    showDuplicateDialog = true
+                                onOpenEqualizer = { showProAudioSheet = true },
+                                onEditAudio = { audioEditorTracks = listOf(it) },
+                                onMergeAudio = { tracks -> audioEditorTracks = tracks },
+                                onEditTags = { tagEditorItem = it },
+                                onSetRingtone = { ringtoneTargetItem = it },
+                                onRename = { renameTargetItem = it },
+                                onShowInfo = { mediaInfoItem = it },
+                                onMoveTo = { items ->
+                                    moveCopyIsMove = true
+                                    moveCopyError = null
+                                    moveCopyProgress = 0f
+                                    moveCopyTargets = items
                                 },
-                                onOpenCarMode = { showCarMode = true },
-                                onOpenThemes = { showThemesScreen = true },
-                                onOpenVideoTool = { activeVideoTool = it },
-                                onOpenAudioTool = { activeAudioTool = it },
-                                modifier = contentModifier,
-                            )
-
-                            AppTab.EQ -> EqTabHost(
-                                viewModel = viewModel,
-                                isPlaying = rootPlayback.isPlaying,
-                                visualizerEnabled = visualizerEnabled,
-                                isScreenOn = isScreenOn,
-                                bottomContentPadding = bottomPaddingForLists,
+                                onCopyTo = { items ->
+                                    moveCopyIsMove = false
+                                    moveCopyError = null
+                                    moveCopyProgress = 0f
+                                    moveCopyTargets = items
+                                },
                                 modifier = contentModifier,
                             )
 
@@ -790,6 +886,7 @@ fun VeloPlayRoot(
                                 },
                                 onOpenCarMode = { showCarMode = true },
                                 onOpenThemes = { showThemesScreen = true },
+                                onOpenEqualizer = { showProAudioSheet = true },
                                 modifier = contentModifier,
                             )
                         }
@@ -909,6 +1006,15 @@ fun VeloPlayRoot(
                     onOpenProAudio = { showProAudioSheet = true },
                     onOpenQueue = { showQueueSheet = true },
                     onOpenSleepTimer = { showSleepSheet = true },
+                    onEditVideo = {
+                        val current = rootPlayback.currentItem
+                        viewModel.playerController.closeVideoSurface()
+                        if (current != null) {
+                            videoEditorClips = listOf(current)
+                        } else {
+                            activeVideoTool = VideoToolKind.TRIM
+                        }
+                    },
                 )
             }
 
@@ -942,6 +1048,85 @@ fun VeloPlayRoot(
                     onToggleFollowSystemLightDark = { viewModel.setThemeFollowSystemLightDark(it) },
                     onToggleAutoIslamicTheme = { viewModel.setAutoIslamicThemeEnabled(it) },
                     onBack = { showThemesScreen = false },
+                )
+            }
+
+            // Unified Video Editor Overlay (opened from Video menu, Player More > Edit, or multi-select Merge)
+            videoEditorClips?.let { clips ->
+                val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
+                val exportState by exportCoordinator.state.collectAsStateWithLifecycle()
+                VideoEditorScreen(
+                    initialClips = clips,
+                    allLibraryVideos = libraryState.videos,
+                    exportState = exportState,
+                    onRunExport = { label, block ->
+                        exportCoordinator.start(
+                            context = context,
+                            label = label,
+                            task = block,
+                            onSuccess = { out ->
+                                viewModel.scanMedia()
+                                coroutineScope.launch { snackbarHostState.showSnackbar("Saved to ${out.relativeFolder}") }
+                            },
+                        )
+                    },
+                    onCancelExport = { exportCoordinator.cancel(context) },
+                    onResetExportState = { exportCoordinator.reset() },
+                    onPlayOutput = { out ->
+                        runCatching { Uri.parse(out.uri) }.getOrNull()?.let { parsed ->
+                            val kind = if (out.mimeType.startsWith("video/")) MediaKind.VIDEO else MediaKind.AUDIO
+                            viewModel.openExternalUri(parsed, forceKind = kind)
+                            videoEditorClips = null
+                        }
+                    },
+                    onBack = { videoEditorClips = null },
+                )
+            }
+
+            // Unified Waveform Audio Editor Overlay (opened from Audio menu or multi-select Merge)
+            audioEditorTracks?.let { tracks ->
+                val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
+                val exportState by exportCoordinator.state.collectAsStateWithLifecycle()
+                AudioEditorScreen(
+                    initialTracks = tracks,
+                    allLibraryAudio = libraryState.audioTracks,
+                    exportState = exportState,
+                    onRunExport = { label, block ->
+                        exportCoordinator.start(
+                            context = context,
+                            label = label,
+                            task = block,
+                            onSuccess = { out ->
+                                viewModel.scanMedia()
+                                coroutineScope.launch { snackbarHostState.showSnackbar("Saved to ${out.relativeFolder}") }
+                            },
+                        )
+                    },
+                    onCancelExport = { exportCoordinator.cancel(context) },
+                    onResetExportState = { exportCoordinator.reset() },
+                    onPlayOutput = { out ->
+                        runCatching { Uri.parse(out.uri) }.getOrNull()?.let { parsed ->
+                            viewModel.openExternalUri(parsed, forceKind = MediaKind.AUDIO)
+                            audioEditorTracks = null
+                        }
+                    },
+                    onAssignRingtoneOutput = { out, target ->
+                        val synthetic = MediaItemData(
+                            id = out.uri.hashCode().toLong(),
+                            uri = out.uri,
+                            title = out.displayName,
+                            artistOrFolder = "VeloPlay",
+                            folderName = out.relativeFolder,
+                            folderPath = out.relativeFolder,
+                            mimeType = out.mimeType,
+                            kind = MediaKind.AUDIO,
+                            durationMs = out.durationMs,
+                            sizeBytes = out.sizeBytes,
+                            dateAddedSec = System.currentTimeMillis() / 1000L,
+                        )
+                        applyRingtoneWithPrompt(synthetic, target)
+                    },
+                    onBack = { audioEditorTracks = null },
                 )
             }
 
@@ -1022,12 +1207,18 @@ fun VeloPlayRoot(
 
     if (showProAudioSheet) {
         val eqState by viewModel.equalizerState.collectAsStateWithLifecycle()
+        val customPresets by viewModel.customEqPresets.collectAsStateWithLifecycle()
         val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+        val outputLabel = remember(showProAudioSheet) { viewModel.getCurrentAudioOutputLabel() }
         ProAudioBottomSheet(
             eqState = eqState,
+            customPresets = customPresets,
+            isPlaying = playbackState.isPlaying,
             isMuted = playbackState.isMuted,
             skipSilence = playbackState.skipSilence,
             pitch = playbackState.pitch,
+            visualizerFramesFlow = viewModel.visualizerFrames,
+            outputDeviceLabel = outputLabel,
             onBoostChange = { viewModel.setVolumeBoostPercent(it) },
             onBoostDrag = { viewModel.dragVolumeBoostPercent(it) },
             onBoostCommit = { viewModel.commitVolumeBoostPercent(it) },
@@ -1035,11 +1226,21 @@ fun VeloPlayRoot(
             onEqCommit = { viewModel.commitDraggedEqualizerState(it) },
             onToggleMute = { viewModel.playerController.toggleMute() },
             onToggleEq = { viewModel.setEqualizerEnabled(it) },
+            onSetCompareBypass = { viewModel.setEqCompareBypass(it) },
             onSelectPreset = { viewModel.selectEqualizerPreset(it) },
+            onApplyCustomPreset = { viewModel.applyCustomEqPreset(it) },
+            onSaveCustomPreset = { viewModel.saveCustomEqPreset(it) },
+            onRenameCustomPreset = { id, name -> viewModel.renameCustomEqPreset(id, name) },
+            onDeleteCustomPreset = { viewModel.deleteCustomEqPreset(it) },
             onUpdateBand = { idx, db -> viewModel.updateEqualizerBand(idx, db) },
             onUpdateBass = { viewModel.updateBassBoost(it) },
             onUpdateVirtualizer = { viewModel.updateVirtualizer(it) },
             onUpdatePreamp = { viewModel.updatePreampDb(it) },
+            onUpdateLoudnessGainMb = { viewModel.updateLoudnessGainMb(it) },
+            onUpdateStereoBalance = { viewModel.updateStereoBalance(it) },
+            onToggleMono = { viewModel.toggleMonoAudio(it) },
+            onToggleVocalReduce = { viewModel.toggleVocalReduce(it) },
+            onTogglePerMediaMemory = { viewModel.togglePerMediaEqMemory(it) },
             onSelectReverb = { viewModel.updateReverbPreset(it) },
             onToggleVoiceClarity = { viewModel.toggleVoiceClarity(it) },
             onToggleNightMode = { viewModel.toggleNightMode(it) },
@@ -1047,24 +1248,90 @@ fun VeloPlayRoot(
             onPitchChange = { viewModel.playerController.setPitch(it) },
             onResetEq = { viewModel.resetEqualizer() },
             onPersistEqNow = { viewModel.persistEqualizerNow() },
+            onSetMeterActive = { viewModel.setVisualizerVisible(it) },
             onDismiss = { showProAudioSheet = false },
         )
     }
 
-    if (showLyricsEditor) {
-        val current = rootPlayback.currentItem
-        if (current != null) {
-            val mediaTagsMap by viewModel.mediaTagsMap.collectAsStateWithLifecycle()
-            LyricsTagEditorSheet(
-                item = current,
-                existingTag = mediaTagsMap[current.uri],
-                onSave = { tag ->
-                    viewModel.saveMediaTag(tag)
-                    coroutineScope.launch { snackbarHostState.showSnackbar("Lyrics & tags saved") }
-                },
-                onDismiss = { showLyricsEditor = false },
-            )
-        }
+    val activeTagTarget = tagEditorItem ?: if (showLyricsEditor) rootPlayback.currentItem else null
+    if (activeTagTarget != null) {
+        val mediaTagsMap by viewModel.mediaTagsMap.collectAsStateWithLifecycle()
+        LyricsTagEditorSheet(
+            item = activeTagTarget,
+            existingTag = mediaTagsMap[activeTagTarget.uri],
+            onSave = { tag ->
+                viewModel.saveMediaTag(tag)
+                coroutineScope.launch { snackbarHostState.showSnackbar("Tags saved") }
+            },
+            onDismiss = {
+                showLyricsEditor = false
+                tagEditorItem = null
+            },
+        )
+    }
+
+    ringtoneTargetItem?.let { item ->
+        SetRingtoneDialog(
+            title = item.title,
+            onSelect = { target ->
+                ringtoneTargetItem = null
+                applyRingtoneWithPrompt(item, target)
+            },
+            onDismiss = { ringtoneTargetItem = null },
+        )
+    }
+
+    moveCopyTargets?.let { targets ->
+        val kind = targets.firstOrNull()?.kind ?: MediaKind.VIDEO
+        MoveCopyFolderDialog(
+            kind = kind,
+            itemCount = targets.size,
+            isMove = moveCopyIsMove,
+            isBusy = moveCopyBusy,
+            progress = moveCopyProgress,
+            errorMessage = moveCopyError,
+            onSelectFolder = { folder ->
+                moveCopyBusy = true
+                moveCopyProgress = 0f
+                moveCopyError = null
+                coroutineScope.launch {
+                    val outcome = MediaFileOperations.transferMediaToFolder(
+                        context = context,
+                        items = targets,
+                        targetRelativeFolder = folder,
+                        deleteSourceAfterCopy = moveCopyIsMove,
+                        onProgress = { moveCopyProgress = it },
+                    )
+                    moveCopyBusy = false
+                    when (outcome) {
+                        is MediaFileOperations.TransferOutcome.Completed -> {
+                            moveCopyTargets = null
+                            viewModel.scanMedia()
+                            snackbarHostState.showSnackbar(
+                                "${if (outcome.moved) "Moved" else "Copied"} ${outcome.count} item(s) to ${outcome.targetFolder}",
+                            )
+                        }
+                        is MediaFileOperations.TransferOutcome.NeedsSourceDeleteConfirmation -> {
+                            moveCopyTargets = null
+                            runCatching {
+                                deleteConfirmLauncher.launch(IntentSenderRequest.Builder(outcome.intentSender).build())
+                            }
+                            snackbarHostState.showSnackbar("Copied ${outcome.copiedCount} item(s). Confirm removing originals.")
+                        }
+                        is MediaFileOperations.TransferOutcome.Failed -> {
+                            moveCopyError = outcome.reason
+                        }
+                    }
+                }
+            },
+            onPickSafFolder = {
+                runCatching { moveCopySafTreeLauncher.launch(null) }
+                    .onFailure { moveCopyError = "Could not open folder picker" }
+            },
+            onDismiss = {
+                if (!moveCopyBusy) moveCopyTargets = null
+            },
+        )
     }
 
     if (showVaultPinDialog) {
@@ -1331,6 +1598,11 @@ private fun VideosTabHost(
     onOpenFile: () -> Unit,
     onShowInfo: (MediaItemData) -> Unit,
     onRename: (MediaItemData) -> Unit,
+    onEditVideo: (MediaItemData) -> Unit = {},
+    onMergeVideos: (List<MediaItemData>) -> Unit = {},
+    onMoveTo: (List<MediaItemData>) -> Unit = {},
+    onCopyTo: (List<MediaItemData>) -> Unit = {},
+    onPickSubtitles: (MediaItemData) -> Unit = {},
     onLaunchDeleteConfirm: (android.content.IntentSender) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1373,6 +1645,9 @@ private fun VideosTabHost(
             viewModel.lockMedia(item)
             coroutineScope.launch { snackbarHostState.showSnackbar("Moved to Private Vault") }
         },
+        onEditVideo = onEditVideo,
+        onMoveTo = { onMoveTo(listOf(it)) },
+        onCopyTo = { onCopyTo(listOf(it)) },
         onShare = { item ->
             if (!MediaFileOperations.shareMedia(context, item)) {
                 coroutineScope.launch { snackbarHostState.showSnackbar("Unable to share this item") }
@@ -1381,18 +1656,26 @@ private fun VideosTabHost(
         onShowInfo = onShowInfo,
         onRename = onRename,
         onDelete = { item ->
-            when (val out = MediaFileOperations.deleteMedia(context, item)) {
-                is MediaFileOperations.DeleteOutcome.Deleted -> {
-                    viewModel.scanMedia()
-                    coroutineScope.launch { snackbarHostState.showSnackbar("Deleted") }
-                }
-                is MediaFileOperations.DeleteOutcome.NeedsUserConfirmation -> {
-                    onLaunchDeleteConfirm(out.intentSender)
-                }
-                is MediaFileOperations.DeleteOutcome.Failed -> {
-                    coroutineScope.launch { snackbarHostState.showSnackbar(out.reason) }
-                }
+            viewModel.moveToRecycleBin(item)
+            coroutineScope.launch { snackbarHostState.showSnackbar("Moved to Recycle Bin") }
+        },
+        onSubtitles = onPickSubtitles,
+        onMergeVideos = onMergeVideos,
+        onBatchMove = onMoveTo,
+        onBatchCopy = onCopyTo,
+        onBatchShare = { items ->
+            if (!MediaFileOperations.shareMultipleMedia(context, items)) {
+                coroutineScope.launch { snackbarHostState.showSnackbar("Unable to share selected items") }
             }
+        },
+        onBatchAddToPlaylist = { viewModel.requestAddMultipleToPlaylist(it) },
+        onBatchLockToVault = { items ->
+            viewModel.lockMultipleMedia(items)
+            coroutineScope.launch { snackbarHostState.showSnackbar("Locked ${items.size} item(s) in Vault") }
+        },
+        onBatchDelete = { items ->
+            viewModel.moveMultipleToRecycleBin(items)
+            coroutineScope.launch { snackbarHostState.showSnackbar("Moved ${items.size} item(s) to Recycle Bin") }
         },
         onOpenSettings = { viewModel.selectTab(AppTab.SETTINGS) },
         safeModeEnabled = safeModeEnabled,
@@ -1417,8 +1700,18 @@ private fun MusicTabHost(
     onOpenFile: () -> Unit,
     onRequestVaultAuth: (hasPin: Boolean) -> Unit,
     onOpenSleepTimer: () -> Unit,
+    onOpenEqualizer: () -> Unit = {},
+    onEditAudio: (MediaItemData) -> Unit = {},
+    onMergeAudio: (List<MediaItemData>) -> Unit = {},
+    onEditTags: (MediaItemData) -> Unit = {},
+    onSetRingtone: (MediaItemData) -> Unit = {},
+    onRename: (MediaItemData) -> Unit = {},
+    onShowInfo: (MediaItemData) -> Unit = {},
+    onMoveTo: (List<MediaItemData>) -> Unit = {},
+    onCopyTo: (List<MediaItemData>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
     val selectedMusicTab by viewModel.selectedMusicTab.collectAsStateWithLifecycle()
@@ -1469,9 +1762,46 @@ private fun MusicTabHost(
             viewModel.playerController.addToQueue(it)
             coroutineScope.launch { snackbarHostState.showSnackbar("Added to queue") }
         },
+        onPlayNext = {
+            viewModel.playerController.playNextInQueue(it)
+            coroutineScope.launch { snackbarHostState.showSnackbar("Playing next") }
+        },
         onLockToVault = { item ->
             viewModel.lockMedia(item)
             coroutineScope.launch { snackbarHostState.showSnackbar("Moved to Private Vault") }
+        },
+        onEditAudio = onEditAudio,
+        onEditTags = onEditTags,
+        onSetRingtone = onSetRingtone,
+        onRename = onRename,
+        onMoveTo = { onMoveTo(listOf(it)) },
+        onCopyTo = { onCopyTo(listOf(it)) },
+        onShare = { item ->
+            if (!MediaFileOperations.shareMedia(context, item)) {
+                coroutineScope.launch { snackbarHostState.showSnackbar("Unable to share this item") }
+            }
+        },
+        onDelete = { item ->
+            viewModel.moveToRecycleBin(item)
+            coroutineScope.launch { snackbarHostState.showSnackbar("Moved to Recycle Bin") }
+        },
+        onShowInfo = onShowInfo,
+        onMergeAudio = onMergeAudio,
+        onBatchMove = onMoveTo,
+        onBatchCopy = onCopyTo,
+        onBatchShare = { items ->
+            if (!MediaFileOperations.shareMultipleMedia(context, items)) {
+                coroutineScope.launch { snackbarHostState.showSnackbar("Unable to share selected items") }
+            }
+        },
+        onBatchAddToPlaylist = { viewModel.requestAddMultipleToPlaylist(it) },
+        onBatchLockToVault = { items ->
+            viewModel.lockMultipleMedia(items)
+            coroutineScope.launch { snackbarHostState.showSnackbar("Locked ${items.size} item(s) in Vault") }
+        },
+        onBatchDelete = { items ->
+            viewModel.moveMultipleToRecycleBin(items)
+            coroutineScope.launch { snackbarHostState.showSnackbar("Moved ${items.size} item(s) to Recycle Bin") }
         },
         onCreatePlaylist = { viewModel.createPlaylist(it) },
         onDeletePlaylist = { viewModel.deletePlaylist(it) },
@@ -1482,7 +1812,7 @@ private fun MusicTabHost(
             viewModel.unlockMedia(uri)
             coroutineScope.launch { snackbarHostState.showSnackbar("Restored from Vault") }
         },
-        onOpenEqualizer = { viewModel.selectTab(AppTab.EQ) },
+        onOpenEqualizer = onOpenEqualizer,
         onOpenSleepTimer = onOpenSleepTimer,
         onOpenSettings = { viewModel.selectTab(AppTab.SETTINGS) },
         modifier = modifier,
@@ -1508,6 +1838,7 @@ private fun ToolsTabHost(
     onOpenThemes: () -> Unit = {},
     onOpenVideoTool: (VideoToolKind) -> Unit = {},
     onOpenAudioTool: (AudioToolKind) -> Unit = {},
+    onOpenEqualizer: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -1544,7 +1875,7 @@ private fun ToolsTabHost(
         onOpenSleepTimer = onOpenSleepTimer,
         onSpeedChange = { viewModel.playerController.setPlaybackSpeed(it) },
         onPitchChange = { viewModel.playerController.setPitch(it) },
-        onOpenEqualizer = { viewModel.selectTab(AppTab.EQ) },
+        onOpenEqualizer = onOpenEqualizer,
         onPickSubtitleFile = onPickSubtitleFile,
         onSubtitleDelayChange = { viewModel.playerController.updateSubtitleDelayMs(it) },
         onSetAbLoopPoint = {
@@ -1588,12 +1919,16 @@ private fun EqTabHost(
     modifier: Modifier = Modifier,
 ) {
     val eqState by viewModel.equalizerState.collectAsStateWithLifecycle()
+    val customPresets by viewModel.customEqPresets.collectAsStateWithLifecycle()
     val visualizerStyle by viewModel.visualizerStyle.collectAsStateWithLifecycle()
     val visualizerSensitivity by viewModel.visualizerSensitivity.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val outputLabel = remember { viewModel.getCurrentAudioOutputLabel() }
 
     EqScreen(
         eqState = eqState,
+        customPresets = customPresets,
+        outputDeviceLabel = outputLabel,
         isPlaying = isPlaying,
         isMuted = playbackState.isMuted,
         skipSilence = playbackState.skipSilence,
@@ -1611,11 +1946,21 @@ private fun EqTabHost(
         onEqCommit = { viewModel.commitDraggedEqualizerState(it) },
         onToggleMute = { viewModel.playerController.toggleMute() },
         onToggleEq = { viewModel.setEqualizerEnabled(it) },
+        onSetCompareBypass = { viewModel.setEqCompareBypass(it) },
         onSelectPreset = { viewModel.selectEqualizerPreset(it) },
+        onApplyCustomPreset = { viewModel.applyCustomEqPreset(it) },
+        onSaveCustomPreset = { viewModel.saveCustomEqPreset(it) },
+        onRenameCustomPreset = { id, name -> viewModel.renameCustomEqPreset(id, name) },
+        onDeleteCustomPreset = { viewModel.deleteCustomEqPreset(it) },
         onUpdateBand = { idx, db -> viewModel.updateEqualizerBand(idx, db) },
         onUpdateBass = { viewModel.updateBassBoost(it) },
         onUpdateVirtualizer = { viewModel.updateVirtualizer(it) },
         onUpdatePreamp = { viewModel.updatePreampDb(it) },
+        onUpdateLoudnessGainMb = { viewModel.updateLoudnessGainMb(it) },
+        onUpdateStereoBalance = { viewModel.updateStereoBalance(it) },
+        onToggleMono = { viewModel.toggleMonoAudio(it) },
+        onToggleVocalReduce = { viewModel.toggleVocalReduce(it) },
+        onTogglePerMediaMemory = { viewModel.togglePerMediaEqMemory(it) },
         onSelectReverb = { viewModel.updateReverbPreset(it) },
         onToggleVoiceClarity = { viewModel.toggleVoiceClarity(it) },
         onToggleNightMode = { viewModel.toggleNightMode(it) },
@@ -1624,6 +1969,7 @@ private fun EqTabHost(
         onResetEq = { viewModel.resetEqualizer() },
         onOpenSettings = { viewModel.selectTab(AppTab.SETTINGS) },
         onPersistEqNow = { viewModel.persistEqualizerNow() },
+        onSetMeterActive = { viewModel.setVisualizerVisible(it) },
         modifier = modifier,
     )
 }
@@ -1647,6 +1993,7 @@ private fun SettingsTabHost(
     onOpenDuplicateFinder: () -> Unit,
     onOpenCarMode: () -> Unit,
     onOpenThemes: () -> Unit = {},
+    onOpenEqualizer: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -1702,6 +2049,7 @@ private fun SettingsTabHost(
         thumbnailCacheBytes = thumbnailCacheBytes,
         bottomContentPadding = bottomContentPadding,
         onOpenThemes = onOpenThemes,
+        onOpenEqualizer = onOpenEqualizer,
         onToggleThemeFollowSystem = { viewModel.setThemeFollowSystemLightDark(it) },
         onSelectFontSizeScale = { viewModel.setFontSizeScale(it) },
         onToggleBoldText = { viewModel.setBoldTextEnabled(it) },
@@ -1718,6 +2066,8 @@ private fun SettingsTabHost(
         onToggleGestureSeek = { viewModel.setGestureSeekEnabled(it) },
         onToggleGesturePinchZoom = { viewModel.setGesturePinchZoomEnabled(it) },
         onToggleGestureDoubleTapCenter = { viewModel.setGestureDoubleTapCenterPlayPause(it) },
+        onToggleGestureDoubleTapSeek = { viewModel.setGestureDoubleTapSeekEnabled(it) },
+        onToggleGestureLongPressSpeed = { viewModel.setGestureLongPressSpeedEnabled(it) },
         onGestureSensitivityChange = { viewModel.setGestureSensitivity(it) },
         onToggleRememberBrightness = { viewModel.setRememberBrightness(it) },
         onToggleShowHiddenFiles = { enabled ->
@@ -1909,6 +2259,7 @@ private fun VideoPlayerOverlayHost(
     onOpenProAudio: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenSleepTimer: () -> Unit,
+    onEditVideo: () -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val playerInstance by viewModel.playerController.playerInstance.collectAsStateWithLifecycle()
@@ -1936,6 +2287,8 @@ private fun VideoPlayerOverlayHost(
         seekGestureEnabled = playbackPrefs.gestureSeekEnabled,
         pinchZoomEnabled = playbackPrefs.gesturePinchZoomEnabled,
         doubleTapCenterPlayPauseEnabled = playbackPrefs.gestureDoubleTapCenterPlayPause,
+        doubleTapSeekEnabled = playbackPrefs.gestureDoubleTapSeekEnabled,
+        longPressSpeedEnabled = playbackPrefs.gestureLongPressSpeedEnabled,
         gestureSensitivity = playbackPrefs.gestureSensitivity,
         rememberBrightness = playbackPrefs.rememberBrightness,
         savedBrightness = playbackPrefs.savedBrightness,
@@ -1947,6 +2300,15 @@ private fun VideoPlayerOverlayHost(
                 snackbarHostState.showSnackbar("Switching decoder mode…")
             }
         },
+        onCycleHdrMode = {
+            val entries = HdrMode.entries
+            val next = entries[(entries.indexOf(playbackPrefs.hdrMode) + 1) % entries.size]
+            viewModel.setHdrMode(next)
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar("HDR mode: ${next.label}")
+            }
+        },
+        onEditVideo = onEditVideo,
         onShowMediaInfo = onShowMediaInfo,
         onBack = { viewModel.playerController.closeVideoSurface() },
         onPlayAsAudio = {

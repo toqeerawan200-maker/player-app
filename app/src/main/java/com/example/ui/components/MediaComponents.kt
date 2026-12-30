@@ -1,9 +1,11 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,19 +15,25 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
@@ -33,14 +41,23 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.QueuePlayNext
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.RingVolume
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VideoSettings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -77,6 +94,7 @@ import com.example.data.model.MediaKind
 import com.example.data.repository.AudioArtworkRequest
 import com.example.ui.theme.ListItemStyle
 import com.example.ui.theme.LocalAppTheme
+import com.example.ui.theme.themedCardDecoration
 import com.example.ui.theme.themedCardBorder
 import java.util.Locale
 
@@ -289,6 +307,7 @@ fun MediaThumbnail(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VideoListRow(
     item: MediaItemData,
@@ -299,233 +318,355 @@ fun VideoListRow(
     onToggleFavorite: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onAddToQueue: () -> Unit,
+    onEditVideo: (() -> Unit)? = null,
     onLockToVault: (() -> Unit)? = null,
+    onMoveTo: (() -> Unit)? = null,
+    onCopyTo: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
     onShowInfo: (() -> Unit)? = null,
     onRename: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
+    onOpenFolder: (() -> Unit)? = null,
+    onSubtitles: (() -> Unit)? = null,
+    selected: Boolean = false,
+    selectionMode: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val theme = LocalAppTheme.current
     val isDividerList = theme.listItemStyle == ListItemStyle.DIVIDER_LIST
     val isCompact = theme.listItemStyle == ListItemStyle.COMPACT
+    val isLargeThumb = theme.listItemStyle == ListItemStyle.LARGE_THUMBNAIL_CARDS
     val cardShape = if (isDividerList) RoundedCornerShape(0.dp) else RoundedCornerShape(theme.shapes.cardCornerDp)
+    val thumbCorner = theme.shapes.chipCornerDp.coerceIn(4.dp, 18.dp)
 
     Column(modifier = modifier.fillMaxWidth()) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(
-                horizontal = if (isDividerList) 0.dp else 12.dp,
-                vertical = if (isDividerList) 0.dp else theme.shapes.listVerticalGapDp / 2,
-            )
-            .clip(cardShape)
-            .clickable(onClick = onPlay),
-        color = if (isDividerList) Color.Transparent else theme.cardColor.copy(alpha = 0.90f),
-        shape = cardShape,
-        border = if (isDividerList) null else themedCardBorder(theme, highlighted = isFavorite),
-        shadowElevation = if (isDividerList) 0.dp else theme.shapes.cardElevationDp,
-    ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(
-                horizontal = if (isDividerList) 16.dp else 10.dp,
-                vertical = if (isCompact) 6.dp else 9.dp,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MediaThumbnail(
-            item = item,
-            cornerRadius = 12.dp,
-            progressFraction = progressFraction,
-            decodeWidthPx = 280,
-            decodeHeightPx = 158,
+        Surface(
             modifier = Modifier
-                .width(124.dp)
-                .aspectRatio(16f / 9f),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(4.dp))
-            val meta = buildString {
-                append(item.folderName)
-                val sizeStr = formatFileSize(item.sizeBytes)
-                if (sizeStr.isNotEmpty()) {
-                    append(" • ")
-                    append(sizeStr)
+                .fillMaxWidth()
+                .padding(
+                    horizontal = if (isDividerList) 0.dp else 12.dp,
+                    vertical = if (isDividerList) 0.dp else theme.shapes.listVerticalGapDp / 2,
+                )
+                .clip(cardShape)
+                .combinedClickable(
+                    onClick = onPlay,
+                    onLongClick = onLongClick,
+                ),
+            color = when {
+                selected -> theme.colors.primaryContainer.copy(alpha = 0.55f)
+                isDividerList -> Color.Transparent
+                else -> com.example.ui.theme.themedCardContainerColor(theme)
+            },
+            contentColor = theme.colors.onSurface,
+            shape = cardShape,
+            border = if (isDividerList && !selected) null else themedCardBorder(theme, highlighted = selected || isFavorite),
+            shadowElevation = if (isDividerList || theme.cardStyle == com.example.ui.theme.CardStyle.FLAT) 0.dp else theme.shapes.cardElevationDp,
+        ) {
+            val renderMoreButtonWithMenu: @Composable () -> Unit = {
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.testTag("video_more_btn_${item.id}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = stringResource(R.string.cd_more_options),
+                            tint = theme.colors.onSurfaceVariant,
+                        )
+                    }
+                    val menuItemColors = MenuDefaults.itemColors(
+                        textColor = theme.colors.onSurface,
+                        leadingIconColor = theme.colors.onSurface,
+                    )
+                    val dividerColor = theme.colors.outlineVariant.copy(alpha = 0.65f)
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        containerColor = theme.colors.surfaceContainerHigh,
+                        scrollState = rememberScrollState(),
+                        modifier = Modifier.heightIn(max = 440.dp),
+                    ) {
+                        // Playback & Editing
+                        MediaMenuItem("Play", Icons.Rounded.PlayArrow, menuItemColors) {
+                            menuExpanded = false; onPlay()
+                        }
+                        MediaMenuItem("Play as Audio", Icons.Rounded.Headphones, menuItemColors) {
+                            menuExpanded = false; onPlayAsAudio()
+                        }
+                        if (onEditVideo != null) {
+                            MediaMenuItem("Edit Video", Icons.Rounded.VideoSettings, menuItemColors) {
+                                menuExpanded = false; onEditVideo()
+                            }
+                        }
+                        HorizontalDivider(color = dividerColor)
+                        // Library & Vault
+                        MediaMenuItem("Add to Playlist", Icons.AutoMirrored.Rounded.PlaylistAdd, menuItemColors) {
+                            menuExpanded = false; onAddToPlaylist()
+                        }
+                        MediaMenuItem("Add to Queue", Icons.Rounded.QueueMusic, menuItemColors) {
+                            menuExpanded = false; onAddToQueue()
+                        }
+                        MediaMenuItem(
+                            label = if (isFavorite) "Remove Favourite" else "Favourite",
+                            icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            colors = menuItemColors,
+                        ) {
+                            menuExpanded = false; onToggleFavorite()
+                        }
+                        if (onLockToVault != null) {
+                            MediaMenuItem("Lock in Private Vault", Icons.Rounded.Lock, menuItemColors) {
+                                menuExpanded = false; onLockToVault()
+                            }
+                        }
+                        HorizontalDivider(color = dividerColor)
+                        // File Management
+                        if (onRename != null) {
+                            MediaMenuItem(stringResource(R.string.label_rename), Icons.Rounded.Edit, menuItemColors) {
+                                menuExpanded = false; onRename()
+                            }
+                        }
+                        if (onMoveTo != null) {
+                            MediaMenuItem("Move to…", Icons.AutoMirrored.Rounded.DriveFileMove, menuItemColors) {
+                                menuExpanded = false; onMoveTo()
+                            }
+                        }
+                        if (onCopyTo != null) {
+                            MediaMenuItem("Copy to…", Icons.Rounded.ContentCopy, menuItemColors) {
+                                menuExpanded = false; onCopyTo()
+                            }
+                        }
+                        if (onShare != null) {
+                            MediaMenuItem(stringResource(R.string.label_share), Icons.Rounded.Share, menuItemColors) {
+                                menuExpanded = false; onShare()
+                            }
+                        }
+                        if (onDelete != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Delete (Recycle Bin)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = theme.colors.error,
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = theme.colors.error) },
+                                colors = MenuDefaults.itemColors(
+                                    textColor = theme.colors.error,
+                                    leadingIconColor = theme.colors.error,
+                                ),
+                                onClick = { menuExpanded = false; onDelete() },
+                            )
+                        }
+                        HorizontalDivider(color = dividerColor)
+                        // Folder, Subtitles & Info
+                        if (onOpenFolder != null) {
+                            MediaMenuItem("Open Containing Folder", Icons.Rounded.FolderOpen, menuItemColors) {
+                                menuExpanded = false; onOpenFolder()
+                            }
+                        }
+                        if (onSubtitles != null) {
+                            MediaMenuItem("Subtitles (Search / Attach)", Icons.Rounded.Subtitles, menuItemColors) {
+                                menuExpanded = false; onSubtitles()
+                            }
+                        }
+                        if (onShowInfo != null) {
+                            MediaMenuItem("Info / Properties", Icons.Rounded.Info, menuItemColors) {
+                                menuExpanded = false; onShowInfo()
+                            }
+                        }
+                    }
                 }
             }
-            Text(
-                text = meta,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (isFavorite) {
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Favorite,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(12.dp),
+            if (isLargeThumb) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp),
+                ) {
+                    Box {
+                        MediaThumbnail(
+                            item = item,
+                            cornerRadius = thumbCorner,
+                            progressFraction = progressFraction,
+                            decodeWidthPx = 420,
+                            decodeHeightPx = 236,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9f),
+                        )
+                        if (selectionMode) {
+                            Icon(
+                                imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                contentDescription = if (selected) "Selected" else "Not selected",
+                                tint = if (selected) theme.colors.primary else Color.White,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(10.dp)
+                                    .size(26.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = theme.colors.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = item.artistOrFolder,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = theme.colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (!selectionMode) {
+                            renderMoreButtonWithMenu()
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = if (isDividerList) 16.dp else 10.dp,
+                            vertical = if (isCompact) 6.dp else 9.dp,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (selectionMode) {
+                        Icon(
+                            imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                            contentDescription = if (selected) "Selected" else "Not selected",
+                            tint = if (selected) theme.colors.primary else theme.colors.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(end = 10.dp)
+                                .size(24.dp),
+                        )
+                    }
+                    MediaThumbnail(
+                        item = item,
+                        cornerRadius = thumbCorner,
+                        progressFraction = progressFraction,
+                        decodeWidthPx = 280,
+                        decodeHeightPx = 158,
+                        modifier = Modifier
+                            .width(if (isCompact) 100.dp else 124.dp)
+                            .aspectRatio(16f / 9f),
                     )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "Favorite",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.title,
+                            style = if (isCompact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = theme.colors.onSurface,
+                            maxLines = if (isCompact) 1 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (!selectionMode) {
+                        renderMoreButtonWithMenu()
+                    }
                 }
             }
         }
-        Box {
-            IconButton(
-                onClick = { menuExpanded = true },
-                modifier = Modifier.testTag("video_more_btn_${item.id}"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = stringResource(R.string.cd_more_options),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-            ) {
-                DropdownMenuItem(
-                    text = { Text("Play as Audio") },
-                    leadingIcon = { Icon(Icons.Rounded.Headphones, null) },
-                    onClick = { menuExpanded = false; onPlayAsAudio() },
-                )
-                DropdownMenuItem(
-                    text = { Text(if (isFavorite) "Remove Favorite" else "Add to Favorites") },
-                    leadingIcon = {
-                        Icon(if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null)
-                    },
-                    onClick = { menuExpanded = false; onToggleFavorite() },
-                )
-                DropdownMenuItem(
-                    text = { Text("Add to Playlist") },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
-                    onClick = { menuExpanded = false; onAddToPlaylist() },
-                )
-                DropdownMenuItem(
-                    text = { Text("Add to Queue") },
-                    leadingIcon = { Icon(Icons.Rounded.QueueMusic, null) },
-                    onClick = { menuExpanded = false; onAddToQueue() },
-                )
-                if (onLockToVault != null) {
-                    DropdownMenuItem(
-                        text = { Text("Lock in Private Vault") },
-                        leadingIcon = { Icon(Icons.Rounded.Lock, null) },
-                        onClick = { menuExpanded = false; onLockToVault() },
-                    )
-                }
-                if (onShowInfo != null) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.label_media_info)) },
-                        leadingIcon = { Icon(Icons.Rounded.Info, null) },
-                        onClick = { menuExpanded = false; onShowInfo() },
-                    )
-                }
-                if (onShare != null) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.label_share)) },
-                        leadingIcon = { Icon(Icons.Rounded.Share, null) },
-                        onClick = { menuExpanded = false; onShare() },
-                    )
-                }
-                if (onRename != null) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.label_rename)) },
-                        leadingIcon = { Icon(Icons.Rounded.Edit, null) },
-                        onClick = { menuExpanded = false; onRename() },
-                    )
-                }
-                if (onDelete != null) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.cd_delete)) },
-                        leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) },
-                        onClick = { menuExpanded = false; onDelete() },
-                    )
-                }
-            }
+        if (isDividerList) {
+            HorizontalDivider(
+                thickness = 0.6.dp,
+                color = theme.cardBorderColor.copy(alpha = 0.45f),
+                modifier = Modifier.padding(start = 148.dp, end = 16.dp),
+            )
         }
-    }
-    }
-    if (isDividerList) {
-        androidx.compose.material3.HorizontalDivider(
-            thickness = 0.6.dp,
-            color = theme.cardBorderColor.copy(alpha = 0.45f),
-            modifier = Modifier.padding(start = 148.dp, end = 16.dp),
-        )
-    }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VideoGridCard(
     item: MediaItemData,
     progressFraction: Float,
     onPlay: () -> Unit,
+    selected: Boolean = false,
+    selectionMode: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val theme = LocalAppTheme.current
     val cardShape = RoundedCornerShape(theme.shapes.cardCornerDp)
+    val thumbCorner = theme.shapes.chipCornerDp.coerceIn(4.dp, 18.dp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .clip(cardShape)
-            .clickable(onClick = onPlay),
-        color = theme.cardColor.copy(alpha = 0.92f),
+            .combinedClickable(
+                onClick = onPlay,
+                onLongClick = onLongClick,
+            ),
+        color = com.example.ui.theme.themedCardContainerColor(theme, highlighted = selected),
+        contentColor = theme.colors.onSurface,
         shape = cardShape,
-        border = themedCardBorder(theme),
-        tonalElevation = theme.shapes.cardElevationDp,
-        shadowElevation = theme.shapes.cardElevationDp,
+        border = themedCardBorder(theme, highlighted = selected),
+        tonalElevation = if (theme.cardStyle == com.example.ui.theme.CardStyle.ELEVATED) theme.shapes.cardElevationDp else 0.dp,
+        shadowElevation = if (theme.cardStyle == com.example.ui.theme.CardStyle.FLAT) 0.dp else theme.shapes.cardElevationDp,
     ) {
-        Column {
-            MediaThumbnail(
-                item = item,
-                cornerRadius = 14.dp,
-                progressFraction = progressFraction,
-                decodeWidthPx = 384,
-                decodeHeightPx = 240,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 10f),
-            )
+        Column(modifier = Modifier.themedCardDecoration(theme, theme.shapes.cardCornerDp)) {
+            Box {
+                MediaThumbnail(
+                    item = item,
+                    cornerRadius = thumbCorner,
+                    progressFraction = progressFraction,
+                    decodeWidthPx = 384,
+                    decodeHeightPx = 240,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 10f),
+                )
+                if (selectionMode) {
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.55f),
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .size(26.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                            contentDescription = if (selected) "Selected" else "Not selected",
+                            tint = if (selected) theme.colors.primary else Color.White,
+                            modifier = Modifier.padding(2.dp),
+                        )
+                    }
+                }
+            }
             Column(modifier = Modifier.padding(10.dp)) {
                 Text(
                     text = item.title,
                     style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = formatFileSize(item.sizeBytes).ifBlank { item.folderName },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    color = theme.colors.onSurface,
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AudioTrackRow(
     item: MediaItemData,
@@ -536,140 +677,291 @@ fun AudioTrackRow(
     onToggleFavorite: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onAddToQueue: () -> Unit,
+    onPlayNext: (() -> Unit)? = null,
     onLockToVault: (() -> Unit)? = null,
+    onEditAudio: (() -> Unit)? = null,
+    onEditTags: (() -> Unit)? = null,
+    onSetRingtone: (() -> Unit)? = null,
+    onRename: (() -> Unit)? = null,
+    onMoveTo: (() -> Unit)? = null,
+    onCopyTo: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
+    onOpenFolder: (() -> Unit)? = null,
+    onShowInfo: (() -> Unit)? = null,
+    selected: Boolean = false,
+    selectionMode: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val theme = LocalAppTheme.current
     val isDividerList = theme.listItemStyle == ListItemStyle.DIVIDER_LIST
     val isCompact = theme.listItemStyle == ListItemStyle.COMPACT
+    val isLargeThumb = theme.listItemStyle == ListItemStyle.LARGE_THUMBNAIL_CARDS
     val cardShape = if (isDividerList) RoundedCornerShape(0.dp) else RoundedCornerShape(theme.shapes.cardCornerDp)
+    val thumbCorner = theme.shapes.chipCornerDp.coerceIn(4.dp, 18.dp)
 
     Column(modifier = modifier.fillMaxWidth()) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(
-                horizontal = if (isDividerList) 0.dp else 12.dp,
-                vertical = if (isDividerList) 0.dp else theme.shapes.listVerticalGapDp / 2,
-            )
-            .clip(cardShape)
-            .clickable(onClick = onPlay),
-        color = when {
-            isCurrent -> theme.colors.primaryContainer.copy(alpha = 0.44f)
-            isDividerList -> Color.Transparent
-            else -> theme.cardColor.copy(alpha = 0.86f)
-        },
-        shape = cardShape,
-        border = if (isDividerList && !isCurrent) null else themedCardBorder(theme, highlighted = isCurrent),
-        shadowElevation = if (isDividerList) 0.dp else theme.shapes.cardElevationDp,
-    ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(
-                horizontal = if (isDividerList) 16.dp else 12.dp,
-                vertical = if (isCompact) 7.dp else 10.dp,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(modifier = Modifier.size(52.dp)) {
-            MediaThumbnail(
-                item = item,
-                cornerRadius = 12.dp,
-                showDurationBadge = false,
-                decodeWidthPx = 128,
-                decodeHeightPx = 128,
-                modifier = Modifier.fillMaxSize(),
-            )
-            if (isCurrent) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.Black.copy(alpha = 0.45f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AnimatedWaveformBars(
-                        isPlaying = isPlaying,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = buildString {
-                    append(item.artistOrFolder)
-                    if (item.durationMs > 0L) {
-                        append(" • ")
-                        append(formatDuration(item.durationMs))
-                    }
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        IconButton(onClick = onToggleFavorite) {
-            Icon(
-                imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                contentDescription = stringResource(R.string.cd_favorite),
-                tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        Box {
-            IconButton(onClick = { menuExpanded = true }) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = stringResource(R.string.cd_more_options),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = if (isDividerList) 0.dp else 12.dp,
+                    vertical = if (isDividerList) 0.dp else theme.shapes.listVerticalGapDp / 2,
                 )
-            }
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
+                .clip(cardShape)
+                .combinedClickable(
+                    onClick = onPlay,
+                    onLongClick = onLongClick,
+                ),
+            color = when {
+                selected || isCurrent -> theme.colors.primaryContainer.copy(alpha = 0.50f)
+                isDividerList -> Color.Transparent
+                else -> com.example.ui.theme.themedCardContainerColor(theme)
+            },
+            contentColor = theme.colors.onSurface,
+            shape = cardShape,
+            border = if (isDividerList && !isCurrent && !selected) null else themedCardBorder(theme, highlighted = selected || isCurrent),
+            shadowElevation = if (isDividerList || theme.cardStyle == com.example.ui.theme.CardStyle.FLAT) 0.dp else theme.shapes.cardElevationDp,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        horizontal = if (isDividerList) 16.dp else 12.dp,
+                        vertical = when {
+                            isCompact -> 6.dp
+                            isLargeThumb -> 14.dp
+                            else -> 10.dp
+                        },
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                DropdownMenuItem(
-                    text = { Text("Add to Playlist") },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
-                    onClick = { menuExpanded = false; onAddToPlaylist() },
-                )
-                DropdownMenuItem(
-                    text = { Text("Add to Queue") },
-                    leadingIcon = { Icon(Icons.Rounded.QueueMusic, null) },
-                    onClick = { menuExpanded = false; onAddToQueue() },
-                )
-                if (onLockToVault != null) {
-                    DropdownMenuItem(
-                        text = { Text("Lock in Private Vault") },
-                        leadingIcon = { Icon(Icons.Rounded.Lock, null) },
-                        onClick = { menuExpanded = false; onLockToVault() },
+                if (selectionMode) {
+                    Icon(
+                        imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                        contentDescription = if (selected) "Selected" else "Not selected",
+                        tint = if (selected) theme.colors.primary else theme.colors.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(end = 10.dp)
+                            .size(24.dp),
                     )
+                }
+                Box(
+                    modifier = Modifier.size(
+                        when {
+                            isCompact -> 46.dp
+                            isLargeThumb -> 76.dp
+                            else -> 60.dp
+                        },
+                    ),
+                ) {
+                    MediaThumbnail(
+                        item = item,
+                        cornerRadius = thumbCorner,
+                        showDurationBadge = !isCompact,
+                        decodeWidthPx = if (isLargeThumb) 192 else 144,
+                        decodeHeightPx = if (isLargeThumb) 192 else 144,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    if (isCurrent) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(thumbCorner))
+                                .background(Color.Black.copy(alpha = 0.45f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AnimatedWaveformBars(
+                                isPlaying = isPlaying,
+                                color = theme.colors.primary,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        style = if (isCompact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isCurrent) theme.colors.primary else theme.colors.onSurface,
+                        maxLines = if (isCompact) 1 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (isLargeThumb) {
+                        Text(
+                            text = item.artistOrFolder,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = theme.colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (!selectionMode) {
+                    IconButton(onClick = onToggleFavorite) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = stringResource(R.string.cd_favorite),
+                            tint = if (isFavorite) theme.colors.primary else theme.colors.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.testTag("audio_more_btn_${item.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = stringResource(R.string.cd_more_options),
+                                tint = theme.colors.onSurfaceVariant,
+                            )
+                        }
+                        val menuItemColors = MenuDefaults.itemColors(
+                            textColor = theme.colors.onSurface,
+                            leadingIconColor = theme.colors.onSurface,
+                        )
+                        val dividerColor = theme.colors.outlineVariant.copy(alpha = 0.65f)
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                            containerColor = theme.colors.surfaceContainerHigh,
+                            scrollState = rememberScrollState(),
+                            modifier = Modifier.heightIn(max = 440.dp),
+                        ) {
+                            // Playback & Queue
+                            MediaMenuItem("Play", Icons.Rounded.PlayArrow, menuItemColors) {
+                                menuExpanded = false; onPlay()
+                            }
+                            MediaMenuItem("Add to Playlist", Icons.AutoMirrored.Rounded.PlaylistAdd, menuItemColors) {
+                                menuExpanded = false; onAddToPlaylist()
+                            }
+                            MediaMenuItem("Add to Queue", Icons.Rounded.QueueMusic, menuItemColors) {
+                                menuExpanded = false; onAddToQueue()
+                            }
+                            if (onPlayNext != null) {
+                                MediaMenuItem("Play Next", Icons.Rounded.QueuePlayNext, menuItemColors) {
+                                    menuExpanded = false; onPlayNext()
+                                }
+                            }
+                            MediaMenuItem(
+                                label = if (isFavorite) "Remove Favourite" else "Favourite",
+                                icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                colors = menuItemColors,
+                            ) {
+                                menuExpanded = false; onToggleFavorite()
+                            }
+                            if (onLockToVault != null) {
+                                MediaMenuItem("Lock in Private Vault", Icons.Rounded.Lock, menuItemColors) {
+                                    menuExpanded = false; onLockToVault()
+                                }
+                            }
+                            HorizontalDivider(color = dividerColor)
+                            // Editing & Ringtone
+                            if (onEditAudio != null) {
+                                MediaMenuItem("Edit Audio", Icons.Rounded.Tune, menuItemColors) {
+                                    menuExpanded = false; onEditAudio()
+                                }
+                            }
+                            if (onEditTags != null) {
+                                MediaMenuItem("Edit Tags", Icons.Rounded.Tag, menuItemColors) {
+                                    menuExpanded = false; onEditTags()
+                                }
+                            }
+                            if (onSetRingtone != null) {
+                                MediaMenuItem("Set as Ringtone / Alarm", Icons.Rounded.RingVolume, menuItemColors) {
+                                    menuExpanded = false; onSetRingtone()
+                                }
+                            }
+                            HorizontalDivider(color = dividerColor)
+                            // File Management
+                            if (onRename != null) {
+                                MediaMenuItem(stringResource(R.string.label_rename), Icons.Rounded.Edit, menuItemColors) {
+                                    menuExpanded = false; onRename()
+                                }
+                            }
+                            if (onMoveTo != null) {
+                                MediaMenuItem("Move to…", Icons.AutoMirrored.Rounded.DriveFileMove, menuItemColors) {
+                                    menuExpanded = false; onMoveTo()
+                                }
+                            }
+                            if (onCopyTo != null) {
+                                MediaMenuItem("Copy to…", Icons.Rounded.ContentCopy, menuItemColors) {
+                                    menuExpanded = false; onCopyTo()
+                                }
+                            }
+                            if (onShare != null) {
+                                MediaMenuItem(stringResource(R.string.label_share), Icons.Rounded.Share, menuItemColors) {
+                                    menuExpanded = false; onShare()
+                                }
+                            }
+                            if (onDelete != null) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "Delete (Recycle Bin)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = theme.colors.error,
+                                        )
+                                    },
+                                    leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = theme.colors.error) },
+                                    colors = MenuDefaults.itemColors(
+                                        textColor = theme.colors.error,
+                                        leadingIconColor = theme.colors.error,
+                                    ),
+                                    onClick = { menuExpanded = false; onDelete() },
+                                )
+                            }
+                            HorizontalDivider(color = dividerColor)
+                            // Folder & Info
+                            if (onOpenFolder != null) {
+                                MediaMenuItem("Open Containing Folder", Icons.Rounded.FolderOpen, menuItemColors) {
+                                    menuExpanded = false; onOpenFolder()
+                                }
+                            }
+                            if (onShowInfo != null) {
+                                MediaMenuItem("Info / Properties", Icons.Rounded.Info, menuItemColors) {
+                                    menuExpanded = false; onShowInfo()
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
+        if (isDividerList) {
+            HorizontalDivider(
+                thickness = 0.6.dp,
+                color = theme.cardBorderColor.copy(alpha = 0.45f),
+                modifier = Modifier.padding(start = 78.dp, end = 16.dp),
+            )
+        }
     }
-    }
-    if (isDividerList) {
-        androidx.compose.material3.HorizontalDivider(
-            thickness = 0.6.dp,
-            color = theme.cardBorderColor.copy(alpha = 0.45f),
-            modifier = Modifier.padding(start = 78.dp, end = 16.dp),
-        )
-    }
-    }
+}
+
+@Composable
+private fun MediaMenuItem(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    colors: androidx.compose.material3.MenuItemColors,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        leadingIcon = { Icon(icon, contentDescription = null) },
+        colors = colors,
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -680,47 +972,29 @@ fun FolderRow(
 ) {
     val theme = LocalAppTheme.current
     val cardShape = RoundedCornerShape(theme.shapes.cardCornerDp)
+    val badgeCorner = theme.shapes.chipCornerDp.coerceIn(4.dp, 18.dp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = theme.shapes.listVerticalGapDp / 2 + 1.dp)
             .clip(cardShape)
             .clickable(onClick = onClick),
-        color = theme.cardColor,
+        color = com.example.ui.theme.themedCardContainerColor(theme),
+        contentColor = theme.colors.onSurface,
         shape = cardShape,
         border = themedCardBorder(theme),
-        shadowElevation = theme.shapes.cardElevationDp,
+        shadowElevation = if (theme.cardStyle == com.example.ui.theme.CardStyle.FLAT) 0.dp else theme.shapes.cardElevationDp,
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
-                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f),
-                            ),
-                        ),
-                    )
-                    .border(
-                        1.dp,
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.42f),
-                        RoundedCornerShape(15.dp),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = if (folder.kind == MediaKind.VIDEO) Icons.Rounded.Folder else Icons.Rounded.Audiotrack,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(27.dp),
-                )
-            }
+            com.example.ui.theme.ThemedIconBadge(
+                icon = if (folder.kind == MediaKind.VIDEO) Icons.Rounded.Folder else Icons.Rounded.Audiotrack,
+                badgeSize = 52.dp,
+                iconSize = 27.dp,
+                tint = theme.colors.primary,
+            )
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -730,14 +1004,16 @@ fun FolderRow(
                     Text(
                         text = folder.name,
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (folder.containsHidden) {
                         Surface(
                             color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                             shape = RoundedCornerShape(6.dp),
                         ) {
                             Text(
@@ -751,22 +1027,6 @@ fun FolderRow(
                         }
                     }
                 }
-                Spacer(Modifier.height(2.dp))
-                val subtitle = buildString {
-                    append("${folder.count} ${if (folder.kind == MediaKind.VIDEO) "video" else "track"}")
-                    if (folder.count != 1) append("s")
-                    val sizeStr = formatFileSize(folder.totalSizeBytes)
-                    if (sizeStr.isNotEmpty()) {
-                        append(" • ")
-                        append(sizeStr)
-                    }
-                }
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
             }
             Icon(
                 imageVector = Icons.Rounded.PlayArrow,
@@ -816,54 +1076,43 @@ fun EmptyMediaState(
     onSecondaryClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val theme = LocalAppTheme.current
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 20.dp),
+            .padding(horizontal = 24.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(22.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp)),
-        ) {
-            Image(
-                painter = painterResource(R.drawable.img_empty_media_1797684159835),
-                contentDescription = stringResource(R.string.cd_empty_illustration),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f)),
-                        ),
-                    ),
-            )
-        }
-        Spacer(Modifier.height(20.dp))
+        com.example.ui.theme.ThemeVectorIllustration(
+            style = theme.illustrationStyle,
+            primaryColor = theme.colors.primary,
+            secondaryColor = theme.accentSecondary,
+            size = 136.dp,
+        )
+        Spacer(Modifier.height(18.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = theme.colors.onBackground,
+            fontWeight = theme.typeTokens.headingWeight,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
             text = subtitle,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = theme.colors.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(
                 onClick = onPrimaryClick,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                shape = com.example.ui.theme.themedButtonShape(theme),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = theme.colors.primary,
+                    contentColor = theme.colors.onPrimary,
+                ),
                 modifier = Modifier.height(48.dp),
             ) {
                 Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -873,6 +1122,7 @@ fun EmptyMediaState(
             if (secondaryLabel != null && onSecondaryClick != null) {
                 OutlinedButton(
                     onClick = onSecondaryClick,
+                    shape = com.example.ui.theme.themedButtonShape(theme),
                     modifier = Modifier.height(48.dp),
                 ) {
                     Text(secondaryLabel)

@@ -137,6 +137,8 @@ data class PlaybackPreferences(
     val gestureSeekEnabled: Boolean = true,
     val gesturePinchZoomEnabled: Boolean = true,
     val gestureDoubleTapCenterPlayPause: Boolean = true,
+    val gestureDoubleTapSeekEnabled: Boolean = true,
+    val gestureLongPressSpeedEnabled: Boolean = true,
     val gestureSensitivity: Float = 1.0f,
     val rememberBrightness: Boolean = false,
     val savedBrightness: Float = -1f,
@@ -360,18 +362,40 @@ object EqualizerPresets {
 
     val All = listOf(
         EqualizerPreset("Flat", listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f), 0, 0, 0f),
-        EqualizerPreset("Ultra Bass", listOf(12f, 11f, 9f, 5f, 1f, 0f, 1f, 2f, 3f, 4f), 950, 320, 2f),
-        EqualizerPreset("Cinema 3D", listOf(9f, 8f, 5f, 2f, 1f, 3f, 6f, 7f, 8f, 9f), 760, 880, 2.5f, ReverbPreset.LARGE_ROOM),
-        EqualizerPreset("Loudness MAX", listOf(10f, 9f, 7f, 5f, 5f, 6f, 7f, 8f, 10f, 11f), 820, 560, 6f),
-        EqualizerPreset("Turbo Vocal", listOf(-4f, -3f, -1f, 2f, 6f, 9f, 10f, 8f, 4f, 1f), 150, 340, 2f),
-        EqualizerPreset("Naat / Recitation", listOf(-2f, -1f, 1f, 3f, 6f, 8f, 7f, 5f, 3f, 2f), 200, 620, 1.5f, ReverbPreset.MEDIUM_ROOM),
+        EqualizerPreset("Bass Boost", listOf(11f, 10f, 8f, 4f, 1f, 0f, 1f, 2f, 3f, 3f), 900, 260, 1.5f),
+        EqualizerPreset("Treble", listOf(-1f, -1f, 0f, 1f, 2f, 4f, 7f, 9f, 11f, 12f), 100, 320, 1f),
+        EqualizerPreset("Vocal", listOf(-4f, -3f, -1f, 2f, 6f, 9f, 10f, 8f, 4f, 1f), 140, 300, 2f),
         EqualizerPreset("Rock", listOf(7f, 6f, 4f, 1f, -2f, -1f, 3f, 6f, 8f, 9f), 620, 420, 1.5f),
         EqualizerPreset("Pop", listOf(-1f, 2f, 5f, 6f, 5f, 3f, 1f, 3f, 5f, 6f), 420, 360, 1f),
-        EqualizerPreset("Hip-Hop", listOf(11f, 10f, 7f, 3f, -1f, 0f, 2f, 5f, 6f, 7f), 900, 380, 2f),
-        EqualizerPreset("Electronic", listOf(10f, 8f, 5f, 1f, -2f, 1f, 4f, 7f, 9f, 11f), 780, 740, 2f, ReverbPreset.PLATE),
-        EqualizerPreset("Classical", listOf(5f, 4f, 3f, 1f, -1f, -1f, 2f, 4f, 6f, 7f), 240, 680, 0.5f, ReverbPreset.LARGE_HALL),
         EqualizerPreset("Jazz", listOf(4f, 3f, 2f, 3f, -1f, -1f, 2f, 4f, 5f, 6f), 320, 520, 1f, ReverbPreset.SMALL_ROOM),
-        EqualizerPreset("Night Movie", listOf(-2f, 0f, 3f, 5f, 7f, 8f, 7f, 4f, 1f, -2f), 280, 440, 3f),
+        EqualizerPreset("Classical", listOf(5f, 4f, 3f, 1f, -1f, -1f, 2f, 4f, 6f, 7f), 240, 680, 0.5f, ReverbPreset.LARGE_HALL),
+        EqualizerPreset("Hip-Hop", listOf(11f, 10f, 7f, 3f, -1f, 0f, 2f, 5f, 6f, 7f), 900, 380, 2f),
+        EqualizerPreset("Live", listOf(3f, 2f, 1f, 2f, 4f, 5f, 4f, 5f, 6f, 6f), 480, 720, 1.5f, ReverbPreset.LARGE_ROOM),
+        EqualizerPreset("Nasheed / Speech", listOf(-2f, -1f, 1f, 3f, 6f, 8f, 7f, 5f, 3f, 2f), 180, 560, 1.5f, ReverbPreset.MEDIUM_ROOM),
+    )
+}
+
+@Immutable
+data class CustomEqPreset(
+    val id: String,
+    val name: String,
+    val bandLevelsDb: List<Float>,
+    val bassBoost: Int = 0,
+    val virtualizer: Int = 0,
+    val preampDb: Float = 0f,
+    val reverbPreset: ReverbPreset = ReverbPreset.NONE,
+    val loudnessEnhancerGainMb: Int = 0,
+    val stereoBalance: Float = 0f,
+    val monoEnabled: Boolean = false,
+    val vocalReduceEnabled: Boolean = false,
+) {
+    fun toEqualizerPreset(): EqualizerPreset = EqualizerPreset(
+        name = name,
+        levelsDb = bandLevelsDb,
+        bassBoost = bassBoost,
+        virtualizer = virtualizer,
+        preampDb = preampDb,
+        reverbPreset = reverbPreset,
     )
 }
 
@@ -388,6 +412,11 @@ data class EqualizerUiState(
     val nightMode: Boolean = false,
     val volumeBoostPercent: Int = 100, // 0..300%
     val replayGainDb: Float = 0f,
+    val stereoBalance: Float = 0f, // -1f (Left) .. 0f (Center) .. +1f (Right)
+    val monoEnabled: Boolean = false,
+    val vocalReduceEnabled: Boolean = false, // experimental center-channel cancel
+    val loudnessEnhancerGainMb: Int = 0, // 0..1200 mB manual loudness enhancer
+    val perMediaMemoryEnabled: Boolean = false,
     val hardwareSupported: Boolean = true,
 ) {
     val isBoostedOver100: Boolean get() = volumeBoostPercent > 100

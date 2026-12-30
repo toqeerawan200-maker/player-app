@@ -10,6 +10,8 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -20,22 +22,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
  * Unified, bulletproof gesture surface for VideoPlayerScreen supporting:
- * 1. Multi-touch pinch-to-zoom (0.5x..4.0x) and two-finger/zoomed panning.
- * 2. Left-edge vertical drag for brightness (reads real system brightness when unset, smooth sensitivity).
- * 3. Right-edge vertical drag for volume (0%..100% system -> 101%..300% boost with haptic detent at 100%/200%).
- * 4. Horizontal drag for seek preview with smooth delta scaling.
- * 5. Double-tap left/right = ±seek step; double-tap center = play/pause (configurable).
- * 6. Long-press stillness = temporary hold-speed (2x..4x) that cleanly restores on release or vertical swipe.
+ * 1. Strict system-back-gesture protection: ignores any touch starting inside
+ *    WindowInsets.systemGestures OR within 32.dp of the left/right edges.
+ * 2. Multi-touch pinch-to-zoom (0.5x..4.0x) and two-finger/zoomed panning.
+ * 3. Left safe-zone vertical drag for brightness (real system brightness read + smooth sensitivity).
+ * 4. Right safe-zone vertical drag for volume (0%..100% system -> 101%..300% boost with haptic detent).
+ * 5. Horizontal drag for seek preview with smooth delta scaling and strict direction locking.
+ * 6. Double-tap left/right = ±seek step; double-tap center = play/pause (all configurable).
+ * 7. Long-press stillness = temporary hold-speed (1.5x..4x) restoring on release (configurable).
  */
 @Composable
 fun PlayerGestureLayer(
@@ -54,6 +62,8 @@ fun PlayerGestureLayer(
     seekGestureEnabled: Boolean = true,
     pinchZoomEnabled: Boolean = true,
     doubleTapCenterPlayPauseEnabled: Boolean = true,
+    doubleTapSeekEnabled: Boolean = true,
+    longPressSpeedEnabled: Boolean = true,
     gestureSensitivity: Float = 1.0f,
     currentZoomScale: Float = 1.0f,
     onToggleControls: () -> Unit,
@@ -75,6 +85,18 @@ fun PlayerGestureLayer(
 ) {
     val haptics = LocalHapticFeedback.current
     val ioScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val systemGesturesInsets = WindowInsets.systemGestures
+    val minEdgeMarginPx = with(density) { 32.dp.toPx() }
+    val leftEdgeExclusionPx = max(
+        systemGesturesInsets.getLeft(density, layoutDirection).toFloat(),
+        minEdgeMarginPx,
+    )
+    val rightEdgeExclusionPx = max(
+        systemGesturesInsets.getRight(density, layoutDirection).toFloat(),
+        minEdgeMarginPx,
+    )
 
     val currentDuration by rememberUpdatedState(durationMs)
     val currentPositionProvider by rememberUpdatedState(positionProvider)
@@ -87,8 +109,12 @@ fun PlayerGestureLayer(
     val seekEnabled by rememberUpdatedState(seekGestureEnabled)
     val zoomEnabled by rememberUpdatedState(pinchZoomEnabled)
     val centerPpEnabled by rememberUpdatedState(doubleTapCenterPlayPauseEnabled)
+    val dtSeekEnabled by rememberUpdatedState(doubleTapSeekEnabled)
+    val lpSpeedEnabled by rememberUpdatedState(longPressSpeedEnabled)
     val sensitivity by rememberUpdatedState(gestureSensitivity.coerceIn(0.5f, 2.0f))
     val zoomScaleState by rememberUpdatedState(currentZoomScale)
+    val leftExclusionState by rememberUpdatedState(leftEdgeExclusionPx)
+    val rightExclusionState by rememberUpdatedState(rightEdgeExclusionPx)
 
     val cbToggleControls by rememberUpdatedState(onToggleControls)
     val cbDoubleTapPlayPause by rememberUpdatedState(onDoubleTapPlayPause)
@@ -124,9 +150,8 @@ fun PlayerGestureLayer(
             var lastTapTimeMs = 0L
             var lastTapX = 0f
             val doubleTapSlopPx = viewConfiguration.touchSlop * 6f
-            val baseDragSlopPx = viewConfiguration.touchSlop
-            val dragTriggerPx = (baseDragSlopPx * 0.65f).coerceAtLeast(10f)
-            val stillnessMaxPx = (baseDragSlopPx * 0.50f).coerceAtLeast(8f)
+            val touchSlopPx = viewConfiguration.touchSlop.coerceAtLeast(16f)
+            val stillnessMaxPx = (touchSlopPx * 0.55f).coerceAtLeast(8f)
             val holdPressDelayMs = maxOf(viewConfiguration.longPressTimeoutMillis, 650L)
             val doubleTapTimeoutMs = viewConfiguration.doubleTapTimeoutMillis
             val safeMaxVol = maxVolume.coerceAtLeast(1)
@@ -139,14 +164,22 @@ fun PlayerGestureLayer(
                 val widthPx = size.width.coerceAtLeast(1).toFloat()
                 val heightPx = size.height.coerceAtLeast(1).toFloat()
 
+                // Never claim touches starting inside the OS system gesture inset or 32.dp edge strip
+                val leftEdge = leftExclusionState.coerceAtMost(widthPx * 0.25f)
+                val rightEdge = rightExclusionState.coerceAtMost(widthPx * 0.25f)
+                if (startX < leftEdge || startX > (widthPx - rightEdge)) {
+                    return@awaitEachGesture
+                }
+                val safeMidX = (leftEdge + (widthPx - rightEdge)) * 0.5f
+
                 if (isScreenLocked) {
                     var moved = false
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) break
-                        if (abs(change.position.x - startX) > baseDragSlopPx ||
-                            abs(change.position.y - startY) > baseDragSlopPx
+                        if (abs(change.position.x - startX) > touchSlopPx ||
+                            abs(change.position.y - startY) > touchSlopPx
                         ) {
                             moved = true
                         }
@@ -172,15 +205,24 @@ fun PlayerGestureLayer(
                 var holdStartX = startX
                 var lastStepIndex = HoldSpeedSteps.indexOfFirst { abs(it - activeHoldSpeed) < 0.08f }.coerceAtLeast(1)
 
-                fun classifyDrag(dx: Float, dy: Float): InternalGestureMode {
-                    return if (abs(dx) > abs(dy) * 1.25f) {
-                        if (zoomScaleState > 1.04f && zoomEnabled) InternalGestureMode.PAN
-                        else if (seekEnabled) InternalGestureMode.SEEK
-                        else InternalGestureMode.UNDECIDED
-                    } else if (startX < widthPx / 2f) {
-                        if (brEnabled) InternalGestureMode.BRIGHTNESS else InternalGestureMode.UNDECIDED
-                    } else {
-                        if (volEnabled) InternalGestureMode.VOLUME else InternalGestureMode.UNDECIDED
+                // Strict touch-slop + direction locking: diagonal or short swipes remain UNDECIDED
+                fun classifyLockedDrag(dx: Float, dy: Float): InternalGestureMode {
+                    val adx = abs(dx)
+                    val ady = abs(dy)
+                    return when {
+                        adx > touchSlopPx && adx > ady * 1.4f -> {
+                            if (zoomScaleState > 1.04f && zoomEnabled) InternalGestureMode.PAN
+                            else if (seekEnabled) InternalGestureMode.SEEK
+                            else InternalGestureMode.UNDECIDED
+                        }
+                        ady > touchSlopPx && ady > adx * 1.4f -> {
+                            if (startX < safeMidX) {
+                                if (brEnabled) InternalGestureMode.BRIGHTNESS else InternalGestureMode.UNDECIDED
+                            } else {
+                                if (volEnabled) InternalGestureMode.VOLUME else InternalGestureMode.UNDECIDED
+                            }
+                        }
+                        else -> InternalGestureMode.UNDECIDED
                     }
                 }
 
@@ -206,8 +248,9 @@ fun PlayerGestureLayer(
                             val drift = hypot(dx, dy)
                             if (drift > maxDriftPx) maxDriftPx = drift
 
-                            if (abs(dx) > dragTriggerPx || abs(dy) > dragTriggerPx) {
-                                mode = classifyDrag(dx, dy)
+                            val candidate = classifyLockedDrag(dx, dy)
+                            if (candidate != InternalGestureMode.UNDECIDED) {
+                                mode = candidate
                                 change.consume()
                                 return@withTimeoutOrNull change
                             }
@@ -225,7 +268,6 @@ fun PlayerGestureLayer(
                             if (pressedCount >= 2) {
                                 val zoom = event.calculateZoom()
                                 val pan = event.calculatePan()
-                                // Ignore tiny jitter
                                 if (abs(zoom - 1f) > 0.004f || abs(pan.x) > 0.5f || abs(pan.y) > 0.5f) {
                                     cbZoomPanDelta(zoom, pan.x, pan.y)
                                 }
@@ -240,20 +282,27 @@ fun PlayerGestureLayer(
 
                     // Single tap or double tap (Left seek / Center play-pause / Right seek)
                     if (eventBeforeTimeout != null && !eventBeforeTimeout.pressed && mode == InternalGestureMode.UNDECIDED) {
+                        // Ignore ambiguous/diagonal drags that exceeded touch slop without locking
+                        if (maxDriftPx > touchSlopPx) {
+                            return@awaitEachGesture
+                        }
                         val now = SystemClock.uptimeMillis()
                         val isDoubleTap = (now - lastTapTimeMs) <= doubleTapTimeoutMs &&
                             abs(startX - lastTapX) <= doubleTapSlopPx
                         if (isDoubleTap && (now - downTime) <= holdPressDelayMs) {
                             lastTapTimeMs = 0L
-                            val relX = startX / widthPx
+                            val safeWidth = (widthPx - leftEdge - rightEdge).coerceAtLeast(1f)
+                            val relX = ((startX - leftEdge) / safeWidth).coerceIn(0f, 1f)
                             if (centerPpEnabled && relX in 0.35f..0.65f) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 cbDoubleTapPlayPause()
-                            } else {
+                            } else if (dtSeekEnabled) {
                                 val stepMs = currentDoubleTapSec * 1000L
                                 val isFwd = relX >= 0.5f
                                 cbSeekBy(if (isFwd) stepMs else -stepMs)
                                 cbDoubleTapHud(isFwd)
+                            } else {
+                                cbToggleControls()
                             }
                         } else {
                             lastTapTimeMs = now
@@ -272,8 +321,11 @@ fun PlayerGestureLayer(
 
                     if (mode == InternalGestureMode.UNDECIDED) {
                         if (maxDriftPx > stillnessMaxPx) {
-                            mode = classifyDrag(lastDx, lastDy)
-                        } else {
+                            mode = classifyLockedDrag(lastDx, lastDy)
+                            if (mode == InternalGestureMode.UNDECIDED) {
+                                return@awaitEachGesture
+                            }
+                        } else if (lpSpeedEnabled) {
                             mode = InternalGestureMode.HOLD_SPEED
                             speedBeforeHold = currentSpeed.coerceIn(0.25f, 4.0f)
                             savedSpeedBeforeHold[0] = speedBeforeHold
@@ -284,6 +336,8 @@ fun PlayerGestureLayer(
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             cbSetSpeed(activeHoldSpeed)
                             cbHoldSpeedHud(activeHoldSpeed)
+                        } else {
+                            return@awaitEachGesture
                         }
                     }
 
@@ -326,10 +380,10 @@ fun PlayerGestureLayer(
 
                         when (mode) {
                             InternalGestureMode.HOLD_SPEED -> {
-                                if (abs(totalDy) > baseDragSlopPx * 1.4f && abs(totalDy) > abs(totalDx) * 1.3f) {
+                                if (abs(totalDy) > touchSlopPx * 1.4f && abs(totalDy) > abs(totalDx) * 1.4f) {
                                     lastActiveHold[0] = false
                                     cbSetSpeed(speedBeforeHold)
-                                    mode = if (startX < widthPx / 2f) {
+                                    mode = if (startX < safeMidX) {
                                         if (brEnabled) InternalGestureMode.BRIGHTNESS else InternalGestureMode.UNDECIDED
                                     } else {
                                         if (volEnabled) InternalGestureMode.VOLUME else InternalGestureMode.UNDECIDED

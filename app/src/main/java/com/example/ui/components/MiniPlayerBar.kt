@@ -107,14 +107,15 @@ fun MiniPlayerBar(
     var barWidthPx by remember { mutableFloatStateOf(900f) }
 
     val cardCorner = when (theme.navStyle) {
-        NavBarStyle.FLOATING_PILL -> theme.shapes.cardCornerDp.coerceIn(18.dp, 26.dp)
-        NavBarStyle.ICON_ONLY_GLOW -> theme.shapes.cardCornerDp.coerceIn(16.dp, 24.dp)
-        NavBarStyle.FLAT_BAR -> theme.shapes.cardCornerDp.coerceIn(8.dp, 18.dp)
+        NavBarStyle.FLOATING_PILL -> theme.shapes.cardCornerDp.coerceIn(16.dp, 28.dp)
+        NavBarStyle.CURVED_TOP -> theme.shapes.cardCornerDp.coerceIn(16.dp, 26.dp)
+        NavBarStyle.ICON_ONLY_GLOW -> theme.shapes.cardCornerDp.coerceIn(14.dp, 24.dp)
+        NavBarStyle.FLAT_BAR -> theme.shapes.cardCornerDp.coerceIn(4.dp, 18.dp)
     }
     val cardShape = RoundedCornerShape(cardCorner)
     val horizontalPad = if (theme.navStyle == NavBarStyle.FLAT_BAR) 8.dp else 12.dp
     val border = themedCardBorder(theme) ?: if (theme.navStyle == NavBarStyle.ICON_ONLY_GLOW) {
-        BorderStroke(1.dp, theme.colors.primary.copy(alpha = 0.28f))
+        BorderStroke(1.dp, theme.colors.primary.copy(alpha = 0.34f))
     } else null
 
     val dismissProgress = (abs(offsetX.value) / (barWidthPx * 0.34f).coerceAtLeast(1f)).coerceIn(0f, 1f)
@@ -412,27 +413,27 @@ private fun MiniPlayerProgressLeaf(
     val pos by positionStateFlow.collectAsStateWithLifecycle()
     val progress = pos.progressFraction
     val theme = LocalAppTheme.current
+    val thickness = theme.shapes.seekBarThicknessDp.coerceIn(2.dp, 5.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(2.5.dp)
+            .height(thickness)
             .background(theme.cardBorderColor.copy(alpha = 0.6f)),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(2.5.dp)
+                .height(thickness)
                 .graphicsLayer {
                     scaleX = progress
                     transformOrigin = TransformOrigin(0f, 0.5f)
                 }
                 .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            theme.seekActiveColor,
-                            theme.seekSecondaryColor,
-                        ),
-                    ),
+                    if (theme.seekBarStyle == com.example.ui.theme.SeekBarStyle.GRADIENT_GLOW) {
+                        Brush.horizontalGradient(listOf(theme.seekActiveColor, theme.seekSecondaryColor))
+                    } else {
+                        Brush.horizontalGradient(listOf(theme.seekActiveColor, theme.seekActiveColor))
+                    },
                 ),
         )
     }

@@ -79,8 +79,6 @@ import kotlinx.coroutines.withContext
 enum class AppTab {
     VIDEOS,
     MUSIC,
-    TOOLS,
-    EQ,
     SETTINGS,
 }
 
@@ -285,6 +283,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _liveEqualizerState = MutableStateFlow(EqualizerUiState())
     val equalizerState: StateFlow<EqualizerUiState> = _liveEqualizerState.asStateFlow()
+    val customEqPresets: StateFlow<List<com.example.data.model.CustomEqPreset>> = repo.customEqPresets
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val perMediaEqMemory: StateFlow<Map<String, String>> = repo.perMediaEqMemory
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
     val volumeBoostPercentFlow: StateFlow<Int> = _liveEqualizerState
         .map { it.volumeBoostPercent }
         .distinctUntilChanged()
@@ -297,6 +299,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private var eqPersistJob: Job? = null
     @Volatile
     private var lastLocalEqMutationMs: Long = 0L
+    @Volatile
+    private var eqBypassActive: Boolean = false
+    private var lastAppliedEqMediaKey: String? = null
 
     private val _scanCount = MutableStateFlow(0)
     private val _thumbnailCacheBytes = MutableStateFlow(0L)
@@ -348,15 +353,18 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             RawMediaSnapshot(split.videos, split.audio, split.hiddenVideos, split.hiddenAudio, scanning, perm, count, showHidden)
         },
         combine(_searchQuery, _sortOption, _isVideoGrid) { q, s, g -> Triple(q, s, g) },
-        lockedUris,
+        combine(
+            lockedUris,
+            repo.recycleBinItems.map { list -> list.mapTo(HashSet<String>()) { it.uri } }.distinctUntilChanged(),
+        ) { locked, recycled -> locked + recycled },
         mediaTagsMap,
         progressMap,
-    ) { snapshot, (query, sort, isGrid), vaultUris, tags, progress ->
+    ) { snapshot, (query, sort, isGrid), hiddenOrVaultUris, tags, progress ->
         val visibleVideos = snapshot.videos
-            .filterNot { it.isHidden || vaultUris.contains(it.uri) }
+            .filterNot { it.isHidden || hiddenOrVaultUris.contains(it.uri) }
             .map { item -> tags[item.uri]?.let { t -> item.copy(title = t.title.ifBlank { item.title }, artistOrFolder = t.artist.ifBlank { item.artistOrFolder }) } ?: item }
         val visibleAudio = snapshot.audio
-            .filterNot { it.isHidden || vaultUris.contains(it.uri) }
+            .filterNot { it.isHidden || hiddenOrVaultUris.contains(it.uri) }
             .map { item ->
                 tags[item.uri]?.let { t ->
                     item.copy(
@@ -401,7 +409,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
         val videoFolders = if (snapshot.showHidden) {
             val hiddenVis = snapshot.hiddenVideos
-                .filterNot { vaultUris.contains(it.uri) }
+                .filterNot { hiddenOrVaultUris.contains(it.uri) }
                 .map { item ->
                     val tagged = tags[item.uri]?.let { t -> item.copy(title = t.title.ifBlank { item.title }, artistOrFolder = t.artist.ifBlank { item.artistOrFolder }) } ?: item
                     tagged.copy(isHidden = true)
@@ -415,7 +423,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
         val audioFolders = if (snapshot.showHidden) {
             val hiddenVis = snapshot.hiddenAudio
-                .filterNot { vaultUris.contains(it.uri) }
+                .filterNot { hiddenOrVaultUris.contains(it.uri) }
                 .map { item ->
                     val tagged = tags[item.uri]?.let { t -> item.copy(title = t.title.ifBlank { item.title }, artistOrFolder = t.artist.ifBlank { item.artistOrFolder }) } ?: item
                     tagged.copy(isHidden = true)
@@ -480,6 +488,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val _pendingPlaylistItem = MutableStateFlow<MediaItemData?>(null)
     val pendingPlaylistItem: StateFlow<MediaItemData?> = _pendingPlaylistItem.asStateFlow()
 
+    private val _pendingPlaylistItems = MutableStateFlow<List<MediaItemData>>(emptyList())
+    val pendingPlaylistItems: StateFlow<List<MediaItemData>> = _pendingPlaylistItems.asStateFlow()
+
     val recycleBinItems: StateFlow<List<RecycleBinEntity>> = repo.recycleBinItems
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -529,7 +540,45 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             eqAudioApplyFlow
                 .debounce(30L)
                 .collect { state ->
-                    runCatching { container.audioFxEngine.applyState(state) }
+                    if (!eqBypassActive) {
+                        runCatching { container.audioFxEngine.applyState(state) }
+                    }
+                }
+        }
+        viewModelScope.launch {
+            playbackState
+                .map { it.currentItem }
+                .distinctUntilChanged { old, new -> old?.uri == new?.uri }
+                .collect { item ->
+                    val currentEq = _liveEqualizerState.value
+                    if (!currentEq.perMediaMemoryEnabled || item == null) return@collect
+                    val songKey = "s:${item.uri}"
+                    val folderKey = if (item.folderPath.isNotBlank()) "f:${item.folderPath}" else null
+                    val key = if (perMediaEqMemory.value.containsKey(songKey)) songKey else folderKey
+                    if (key == null || key == lastAppliedEqMediaKey) return@collect
+                    val saved = perMediaEqMemory.value[key] ?: return@collect
+                    lastAppliedEqMediaKey = key
+                    val preset = EqualizerPresets.All.firstOrNull { it.name == saved }
+                    if (preset != null) {
+                        val next = currentEq.copy(
+                            enabled = true,
+                            presetName = preset.name,
+                            bandLevelsDb = preset.levelsDb,
+                            bassBoost = preset.bassBoost,
+                            virtualizer = preset.virtualizer,
+                            preampDb = preset.preampDb,
+                            reverbPreset = preset.reverbPreset,
+                        )
+                        _liveEqualizerState.value = next
+                        eqAudioApplyFlow.tryEmit(next)
+                    } else {
+                        val customBands = saved.split(",").mapNotNull { it.toFloatOrNull() }
+                        if (customBands.size == EqualizerPresets.BandCount) {
+                            val next = currentEq.copy(enabled = true, presetName = "Memory", bandLevelsDb = customBands)
+                            _liveEqualizerState.value = next
+                            eqAudioApplyFlow.tryEmit(next)
+                        }
+                    }
                 }
         }
         viewModelScope.launch(Dispatchers.IO) {
@@ -588,18 +637,21 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                     _hiddenVideos.value = emptyList()
                     _hiddenAudio.value = emptyList()
                 }
+                val seenVideoSigs = HashSet<String>()
+                val seenAudioSigs = HashSet<String>()
                 fun emitVideos(chunk: List<MediaItemData>, forceHidden: Boolean = false) {
                     synchronized(lock) {
                         var normalChanged = false
                         var hiddenChanged = false
                         for (item in chunk) {
                             val key = HiddenMediaScanner.normalizedDedupKey(item)
+                            val sig = HiddenMediaScanner.contentSignatureKey(item)
                             if (forceHidden || item.isHidden) {
-                                if (includeHidden && !hiddenVideoMap.containsKey(key)) {
+                                if (includeHidden && !hiddenVideoMap.containsKey(key) && (sig == null || seenVideoSigs.add(sig))) {
                                     hiddenVideoMap[key] = item.copy(isHidden = true)
                                     hiddenChanged = true
                                 }
-                            } else if (!videoMap.containsKey(key)) {
+                            } else if (!videoMap.containsKey(key) && (sig == null || seenVideoSigs.add(sig))) {
                                 videoMap[key] = item
                                 normalChanged = true
                             }
@@ -615,12 +667,13 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                         var hiddenChanged = false
                         for (item in chunk) {
                             val key = HiddenMediaScanner.normalizedDedupKey(item)
+                            val sig = HiddenMediaScanner.contentSignatureKey(item)
                             if (forceHidden || item.isHidden) {
-                                if (includeHidden && !hiddenAudioMap.containsKey(key)) {
+                                if (includeHidden && !hiddenAudioMap.containsKey(key) && (sig == null || seenAudioSigs.add(sig))) {
                                     hiddenAudioMap[key] = item.copy(isHidden = true)
                                     hiddenChanged = true
                                 }
-                            } else if (!audioMap.containsKey(key)) {
+                            } else if (!audioMap.containsKey(key) && (sig == null || seenAudioSigs.add(sig))) {
                                 audioMap[key] = item
                                 normalChanged = true
                             }
@@ -757,6 +810,13 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun lockMultipleMedia(items: List<MediaItemData>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            items.forEach { repo.lockMedia(it) }
+        }
+    }
+
     fun unlockMedia(uri: String) {
         viewModelScope.launch {
             repo.unlockMedia(uri)
@@ -798,17 +858,33 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun requestAddToPlaylist(item: MediaItemData) {
         _pendingPlaylistItem.value = item
+        _pendingPlaylistItems.value = listOf(item)
+    }
+
+    fun requestAddMultipleToPlaylist(items: List<MediaItemData>) {
+        if (items.isEmpty()) return
+        _pendingPlaylistItem.value = items.first()
+        _pendingPlaylistItems.value = items
     }
 
     fun dismissAddToPlaylist() {
         _pendingPlaylistItem.value = null
+        _pendingPlaylistItems.value = emptyList()
     }
 
     fun createPlaylist(name: String, initialItem: MediaItemData? = null) {
         viewModelScope.launch {
             val id = repo.createPlaylist(name)
-            if (id > 0L && initialItem != null) {
-                repo.addToPlaylist(id, initialItem)
+            if (id > 0L) {
+                val pending = _pendingPlaylistItems.value
+                when {
+                    pending.isNotEmpty() -> {
+                        pending.forEach { repo.addToPlaylist(id, it) }
+                        _pendingPlaylistItem.value = null
+                        _pendingPlaylistItems.value = emptyList()
+                    }
+                    initialItem != null -> repo.addToPlaylist(id, initialItem)
+                }
             }
         }
     }
@@ -819,8 +895,23 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun addItemToPlaylist(playlistId: Long, item: MediaItemData) {
         viewModelScope.launch {
-            repo.addToPlaylist(playlistId, item)
+            val pending = _pendingPlaylistItems.value
+            if (pending.size > 1) {
+                pending.forEach { repo.addToPlaylist(playlistId, it) }
+            } else {
+                repo.addToPlaylist(playlistId, item)
+            }
             _pendingPlaylistItem.value = null
+            _pendingPlaylistItems.value = emptyList()
+        }
+    }
+
+    fun addItemsToPlaylist(playlistId: Long, items: List<MediaItemData>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            items.forEach { repo.addToPlaylist(playlistId, it) }
+            _pendingPlaylistItem.value = null
+            _pendingPlaylistItems.value = emptyList()
         }
     }
 
@@ -960,6 +1051,14 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setGestureDoubleTapCenterPlayPause(enabled: Boolean) {
         viewModelScope.launch { repo.setGestureDoubleTapCenterPlayPause(enabled) }
+    }
+
+    fun setGestureDoubleTapSeekEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setGestureDoubleTapSeekEnabled(enabled) }
+    }
+
+    fun setGestureLongPressSpeedEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setGestureLongPressSpeedEnabled(enabled) }
     }
 
     fun setGestureSensitivity(sensitivity: Float) {
@@ -1106,6 +1205,13 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun moveToRecycleBin(item: MediaItemData) {
         viewModelScope.launch(Dispatchers.IO) { repo.moveToRecycleBin(item) }
+    }
+
+    fun moveMultipleToRecycleBin(items: List<MediaItemData>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            items.forEach { repo.moveToRecycleBin(it) }
+        }
     }
 
     fun restoreFromRecycleBin(uri: String) {
@@ -1478,10 +1584,12 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun setEqualizerEnabled(enabled: Boolean) {
+        eqBypassActive = false
         commitEqualizerState(_liveEqualizerState.value.copy(enabled = enabled), immediatePersist = true)
     }
 
     fun selectEqualizerPreset(preset: EqualizerPreset) {
+        eqBypassActive = false
         val next = _liveEqualizerState.value.copy(
             enabled = true,
             presetName = preset.name,
@@ -1492,6 +1600,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             reverbPreset = preset.reverbPreset,
         )
         commitEqualizerState(next, immediatePersist = true)
+        saveCurrentEqToMediaMemory(next)
     }
 
     fun updateEqualizerBand(bandIndex: Int, dbValue: Float) {
@@ -1536,13 +1645,156 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun resetEqualizer() {
+        val current = _liveEqualizerState.value
         val next = EqualizerUiState(
             enabled = true,
             presetName = "Flat",
             bandLevelsDb = List(EqualizerPresets.BandCount) { 0f },
             volumeBoostPercent = 100,
+            perMediaMemoryEnabled = current.perMediaMemoryEnabled,
         )
+        eqBypassActive = false
         commitEqualizerState(next, immediatePersist = true)
+    }
+
+    fun setEqCompareBypass(bypass: Boolean) {
+        eqBypassActive = bypass
+        if (bypass) {
+            // Apply temporary flat bypass directly to engine without touching saved state
+            val flat = _liveEqualizerState.value.copy(
+                enabled = false,
+                volumeBoostPercent = 100,
+                loudnessEnhancerGainMb = 0,
+                bassBoost = 0,
+                virtualizer = 0,
+                preampDb = 0f,
+                stereoBalance = 0f,
+                monoEnabled = false,
+                vocalReduceEnabled = false,
+                reverbPreset = ReverbPreset.NONE,
+            )
+            container.audioFxEngine.applyState(flat)
+        } else {
+            container.audioFxEngine.applyState(_liveEqualizerState.value)
+        }
+    }
+
+    fun updateStereoBalance(balance: Float) {
+        val current = _liveEqualizerState.value
+        commitEqualizerState(current.copy(stereoBalance = balance.coerceIn(-1f, 1f)))
+    }
+
+    fun toggleMonoAudio(enabled: Boolean) {
+        commitEqualizerState(_liveEqualizerState.value.copy(monoEnabled = enabled), immediatePersist = true)
+    }
+
+    fun toggleVocalReduce(enabled: Boolean) {
+        commitEqualizerState(_liveEqualizerState.value.copy(vocalReduceEnabled = enabled), immediatePersist = true)
+    }
+
+    fun updateLoudnessGainMb(gainMb: Int) {
+        val current = _liveEqualizerState.value
+        commitEqualizerState(current.copy(loudnessEnhancerGainMb = gainMb.coerceIn(0, 1200)))
+    }
+
+    fun togglePerMediaEqMemory(enabled: Boolean) {
+        val next = _liveEqualizerState.value.copy(perMediaMemoryEnabled = enabled)
+        commitEqualizerState(next, immediatePersist = true)
+        if (enabled) saveCurrentEqToMediaMemory(next)
+    }
+
+    fun saveCurrentEqToMediaMemory(state: EqualizerUiState = _liveEqualizerState.value) {
+        if (!state.perMediaMemoryEnabled) return
+        val item = playbackState.value.currentItem ?: return
+        val value = if (EqualizerPresets.All.any { it.name == state.presetName }) {
+            state.presetName
+        } else {
+            state.bandLevelsDb.joinToString(",")
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.savePerMediaEqMemoryEntry("s:${item.uri}", value)
+            if (item.folderPath.isNotBlank()) {
+                repo.savePerMediaEqMemoryEntry("f:${item.folderPath}", value)
+            }
+        }
+    }
+
+    fun saveCustomEqPreset(name: String) {
+        val clean = name.trim().take(28)
+        if (clean.isEmpty()) return
+        val s = _liveEqualizerState.value
+        val newPreset = com.example.data.model.CustomEqPreset(
+            id = "ceq_${System.currentTimeMillis()}",
+            name = clean,
+            bandLevelsDb = s.bandLevelsDb,
+            bassBoost = s.bassBoost,
+            virtualizer = s.virtualizer,
+            preampDb = s.preampDb,
+            reverbPreset = s.reverbPreset,
+            loudnessEnhancerGainMb = s.loudnessEnhancerGainMb,
+            stereoBalance = s.stereoBalance,
+            monoEnabled = s.monoEnabled,
+            vocalReduceEnabled = s.vocalReduceEnabled,
+        )
+        val updated = (customEqPresets.value.filterNot { it.name.equals(clean, ignoreCase = true) } + newPreset).takeLast(40)
+        viewModelScope.launch(Dispatchers.IO) { repo.saveCustomEqPresets(updated) }
+        commitEqualizerState(s.copy(presetName = clean), immediatePersist = true)
+    }
+
+    fun renameCustomEqPreset(id: String, newName: String) {
+        val clean = newName.trim().take(28)
+        if (clean.isEmpty()) return
+        val updated = customEqPresets.value.map { if (it.id == id) it.copy(name = clean) else it }
+        viewModelScope.launch(Dispatchers.IO) { repo.saveCustomEqPresets(updated) }
+        if (_liveEqualizerState.value.presetName == customEqPresets.value.firstOrNull { it.id == id }?.name) {
+            commitEqualizerState(_liveEqualizerState.value.copy(presetName = clean), immediatePersist = true)
+        }
+    }
+
+    fun deleteCustomEqPreset(id: String) {
+        val updated = customEqPresets.value.filterNot { it.id == id }
+        viewModelScope.launch(Dispatchers.IO) { repo.saveCustomEqPresets(updated) }
+    }
+
+    fun applyCustomEqPreset(preset: com.example.data.model.CustomEqPreset) {
+        val next = _liveEqualizerState.value.copy(
+            enabled = true,
+            presetName = preset.name,
+            bandLevelsDb = preset.bandLevelsDb,
+            bassBoost = preset.bassBoost,
+            virtualizer = preset.virtualizer,
+            preampDb = preset.preampDb,
+            reverbPreset = preset.reverbPreset,
+            loudnessEnhancerGainMb = preset.loudnessEnhancerGainMb,
+            stereoBalance = preset.stereoBalance,
+            monoEnabled = preset.monoEnabled,
+            vocalReduceEnabled = preset.vocalReduceEnabled,
+        )
+        eqBypassActive = false
+        commitEqualizerState(next, immediatePersist = true)
+        saveCurrentEqToMediaMemory(next)
+    }
+
+    fun getCurrentAudioOutputLabel(): String {
+        return runCatching {
+            val am = container.appContext.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+            val devices = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+            val bt = devices.firstOrNull {
+                it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                    it.type == android.media.AudioDeviceInfo.TYPE_HEARING_AID
+            }
+            val wired = devices.firstOrNull {
+                it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+            }
+            when {
+                bt != null -> bt.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth"
+                wired != null -> "Headphones"
+                else -> "Phone Speaker"
+            }
+        }.getOrDefault("Speaker")
     }
 
     private fun applyFilterAndSort(

@@ -29,7 +29,7 @@ enum class AppThemeId(
     ),
     MAKKAH_NIGHT(
         displayName = "Makkah Night",
-        tagline = "Pure black, gold hairlines & dome silhouette",
+        tagline = "Pure black, sharp 4dp lines & minimal dome",
         category = AppThemeCategory.ISLAMIC,
         supportsLightDarkVariant = false,
     ),
@@ -41,7 +41,7 @@ enum class AppThemeId(
     ),
     NOOR_LIGHT(
         displayName = "Noor Light",
-        tagline = "Clean white, soft sage & airy rounded shapes",
+        tagline = "Clean white, soft sage & airy pill shapes",
         category = AppThemeCategory.ISLAMIC,
         supportsLightDarkVariant = true,
     ),
@@ -53,13 +53,13 @@ enum class AppThemeId(
     ),
     QIBLA_GOLD(
         displayName = "Qibla Gold",
-        tagline = "Warm obsidian, burnished brass & diamond lattice",
+        tagline = "Warm obsidian, burnished brass & sharp lattice",
         category = AppThemeCategory.ISLAMIC,
         supportsLightDarkVariant = false,
     ),
     HIJAZ_SAND(
         displayName = "Hijaz Sand",
-        tagline = "Warm desert sandstone, olive & copper dune lines",
+        tagline = "Desert sandstone, olive & compact outlines",
         category = AppThemeCategory.ISLAMIC,
         supportsLightDarkVariant = true,
     ),
@@ -67,42 +67,42 @@ enum class AppThemeId(
     // Islamic Occasion Collection
     RAMADAN_NIGHTS(
         displayName = "Ramadan Nights",
-        tagline = "Deep indigo, warm gold lanterns & crescent glow",
+        tagline = "Floating pill, ornate gold, serif & lanterns",
         category = AppThemeCategory.ISLAMIC,
         supportsLightDarkVariant = false,
         isOccasion = true,
     ),
     EID_UL_FITR(
         displayName = "Eid ul-Fitr",
-        tagline = "Bright emerald, gold, ivory & festive geometry",
+        tagline = "Curved bar, large cards & bright festive shapes",
         category = AppThemeCategory.ISLAMIC,
         supportsLightDarkVariant = false,
         isOccasion = true,
     ),
     EID_UL_ADHA(
         displayName = "Eid ul-Adha",
-        tagline = "Rich crimson, gold, cream & arabesque borders",
+        tagline = "Flat bar, outlined cards & bold sans",
         category = AppThemeCategory.ISLAMIC,
         supportsLightDarkVariant = false,
         isOccasion = true,
     ),
     HAJJ_ARAFAH(
         displayName = "Hajj & Arafah",
-        tagline = "Pure white, sand & Kaaba black-gold geometry",
+        tagline = "Pure white, sharp Kaaba black-gold geometry",
         category = AppThemeCategory.ISLAMIC,
         supportsLightDarkVariant = false,
         isOccasion = true,
     ),
     JUMUAH_MUBARAK(
         displayName = "Jumu'ah Mubarak",
-        tagline = "Soft sage green, crisp white & serene shapes",
+        tagline = "Curved bar, soft sage & calm rounded cards",
         category = AppThemeCategory.ISLAMIC,
         supportsLightDarkVariant = false,
         isOccasion = true,
     ),
     LAYLAT_AL_QADR(
         displayName = "Laylat al-Qadr",
-        tagline = "Midnight blue, subtle stars & tranquil crescent",
+        tagline = "Midnight glass, glowing icons & tranquil stars",
         category = AppThemeCategory.ISLAMIC,
         supportsLightDarkVariant = false,
         isOccasion = true,
@@ -111,31 +111,31 @@ enum class AppThemeId(
     // Modern Collection
     AMOLED_PURE(
         displayName = "AMOLED Pure",
-        tagline = "True black, razor outlines & zero clutter",
+        tagline = "True black, compact rows & mono precision",
         category = AppThemeCategory.MODERN,
         supportsLightDarkVariant = false,
     ),
     NEON_GLASS(
         displayName = "Neon Glass",
-        tagline = "Translucent glass cards & electric cyan glow",
+        tagline = "Static frosted glass & electric cyan glow",
         category = AppThemeCategory.MODERN,
         supportsLightDarkVariant = false,
     ),
     SUNSET(
         displayName = "Sunset",
-        tagline = "Warm amber-to-plum static gradient horizon",
+        tagline = "Warm amber-plum glass & large art cards",
         category = AppThemeCategory.MODERN,
         supportsLightDarkVariant = false,
     ),
     OCEAN(
         displayName = "Ocean",
-        tagline = "Deep cerulean, crisp teal & calm wave lines",
+        tagline = "Curved cerulean bar, glass & calm waves",
         category = AppThemeCategory.MODERN,
         supportsLightDarkVariant = true,
     ),
     MATERIAL_YOU(
         displayName = "Material You",
-        tagline = "Dynamic wallpaper colors on Android 12+",
+        tagline = "System dynamic colors & clean M3 style",
         category = AppThemeCategory.MODERN,
         supportsLightDarkVariant = true,
     ),
@@ -153,8 +153,10 @@ enum class NavBarStyle {
     FLOATING_PILL,
     /** Edge-to-edge minimal flat bar with subtle top hairline. */
     FLAT_BAR,
-    /** Sleek icon-only bar with active soft radial glow indicator. */
+    /** Sleek icon-only bar (and glowing NavigationRail on tablets) with active radial glow. */
     ICON_ONLY_GLOW,
+    /** Sweeping arched/curved top bar with gentle center crest. */
+    CURVED_TOP,
 }
 
 @Immutable
@@ -162,6 +164,16 @@ enum class TopBarStyle {
     CLEAN,
     ACCENT_BADGE,
     ORNATE_BORDER,
+}
+
+@Immutable
+enum class TopBarLayoutStyle {
+    /** Bold stacked editorial heading with generous vertical breathing room. */
+    LARGE_TITLE,
+    /** Balanced centered title flanked by leading emblem/back & trailing actions. */
+    CENTERED,
+    /** Compact tight single-line header for maximum content density. */
+    MINIMAL,
 }
 
 @Immutable
@@ -178,6 +190,22 @@ enum class ListItemStyle {
     ROUNDED_CARDS,
     DIVIDER_LIST,
     COMPACT,
+    LARGE_THUMBNAIL_CARDS,
+}
+
+@Immutable
+enum class IconVisualStyle {
+    FILLED,
+    OUTLINED,
+    DUOTONE,
+}
+
+@Immutable
+enum class NowPlayingLayoutStyle {
+    ART_CARD,
+    DISC,
+    MINIMAL,
+    BLURRED_ART_CACHED,
 }
 
 @Immutable
@@ -199,6 +227,22 @@ enum class VideoControlStyle {
     CLASSIC_DARK,
     GLASS_PILL,
     GOLD_OUTLINE,
+}
+
+@Immutable
+enum class ThemeIllustrationStyle {
+    LANTERNS,
+    CRESCENT_ARCH,
+    KAABA_GEOMETRY,
+    MINIMAL_RING,
+    FESTIVE_STAR,
+    GLASS_PRISM,
+    WAVE_CREST,
+    SUNSET_ORB,
+    SAND_DUNE,
+    BOTANICAL_ARCH,
+    STARLIGHT,
+    SYSTEM_BLOOM,
 }
 
 /**
@@ -229,9 +273,11 @@ enum class AppWallpaperPattern {
 data class AppThemeShapes(
     val cardCornerDp: Dp = 20.dp,
     val buttonCornerDp: Dp = 14.dp,
+    val chipCornerDp: Dp = 12.dp,
     val bottomBarCornerDp: Dp = 26.dp,
     val sheetCornerDp: Dp = 26.dp,
     val seekThumbDp: Dp = 14.dp,
+    val seekBarThicknessDp: Dp = 4.dp,
     val cardBorderWidthDp: Dp = 1.dp,
     val cardElevationDp: Dp = 0.dp,
     val listVerticalGapDp: Dp = 6.dp,
@@ -242,6 +288,28 @@ data class AppThemeTypographyTokens(
     val headingFamily: FontFamily = FontFamily.SansSerif,
     val bodyFamily: FontFamily = FontFamily.SansSerif,
     val headingWeight: FontWeight = FontWeight.Bold,
+    val titleSizeSp: Float = 22f,
+    val labelWeight: FontWeight = FontWeight.SemiBold,
+)
+
+/**
+ * Complete structural style bundle so every screen changes geometry, layout,
+ * typography, iconography, navigation chrome, player layout, and motion — not just colors.
+ */
+@Immutable
+data class ThemeStyle(
+    val navStyle: NavBarStyle,
+    val cardStyle: CardStyle,
+    val listStyle: ListItemStyle,
+    val topBarLayoutStyle: TopBarLayoutStyle,
+    val topBarAccentStyle: TopBarStyle,
+    val iconStyle: IconVisualStyle,
+    val nowPlayingLayout: NowPlayingLayoutStyle,
+    val controlShapeStyle: ControlShapeStyle,
+    val seekBarStyle: SeekBarStyle,
+    val videoControlStyle: VideoControlStyle,
+    val illustrationStyle: ThemeIllustrationStyle,
+    val motionDurationMs: Int = 180,
 )
 
 /**
@@ -268,13 +336,7 @@ data class AppTheme(
     val notificationAccentArgb: Int,
     val shapes: AppThemeShapes,
     val typeTokens: AppThemeTypographyTokens,
-    val navStyle: NavBarStyle,
-    val topBarStyle: TopBarStyle,
-    val cardStyle: CardStyle,
-    val listItemStyle: ListItemStyle,
-    val controlShapeStyle: ControlShapeStyle,
-    val seekBarStyle: SeekBarStyle,
-    val videoControlStyle: VideoControlStyle,
+    val style: ThemeStyle,
     val wallpaperPattern: AppWallpaperPattern,
     val wallpaperAlpha: Float,
     val wallpaperTint: Color,
@@ -282,7 +344,21 @@ data class AppTheme(
     val splashTopColor: Color,
     val splashBottomColor: Color,
     val splashAccentColor: Color,
-)
+) {
+    // Convenience aliases matching existing callers
+    val navStyle: NavBarStyle get() = style.navStyle
+    val topBarStyle: TopBarStyle get() = style.topBarAccentStyle
+    val topBarLayoutStyle: TopBarLayoutStyle get() = style.topBarLayoutStyle
+    val cardStyle: CardStyle get() = style.cardStyle
+    val listItemStyle: ListItemStyle get() = style.listStyle
+    val iconStyle: IconVisualStyle get() = style.iconStyle
+    val nowPlayingLayout: NowPlayingLayoutStyle get() = style.nowPlayingLayout
+    val controlShapeStyle: ControlShapeStyle get() = style.controlShapeStyle
+    val seekBarStyle: SeekBarStyle get() = style.seekBarStyle
+    val videoControlStyle: VideoControlStyle get() = style.videoControlStyle
+    val illustrationStyle: ThemeIllustrationStyle get() = style.illustrationStyle
+    val motionDurationMs: Int get() = style.motionDurationMs
+}
 
 val LocalAppTheme = staticCompositionLocalOf<AppTheme> {
     error("LocalAppTheme must be provided by VeloPlayTheme")
