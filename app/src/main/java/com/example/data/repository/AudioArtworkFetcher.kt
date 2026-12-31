@@ -6,6 +6,8 @@ import android.graphics.drawable.BitmapDrawable
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.provider.MediaStore
+import android.util.LruCache
 import android.util.Size
 import coil.ImageLoader
 import coil.decode.DataSource
@@ -35,10 +37,22 @@ class AudioArtworkFetcher(
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult? {
-        val audioUri = runCatching { Uri.parse(data.audioUri) }.getOrNull()
+        val cacheKey = "${data.audioUri}|${data.albumArtUri.orEmpty()}"
+        if (missingArtworkCache.get(cacheKey) == true) {
+            return null
+        }
 
-        // 1. Prefer Android 10+ OS-cached embedded thumbnail (fast & reliable)
-        if (audioUri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val audioUri = runCatching { Uri.parse(data.audioUri) }.getOrNull()
+        val isLocalUri = audioUri != null && (
+            audioUri.scheme.equals("content", ignoreCase = true) ||
+                audioUri.scheme.equals("file", ignoreCase = true)
+            )
+        val isMediaStoreUri = audioUri != null &&
+            audioUri.scheme.equals("content", ignoreCase = true) &&
+            audioUri.authority.equals(MediaStore.AUTHORITY, ignoreCase = true)
+
+        // 1. Prefer Android 10+ OS-cached embedded thumbnail (fast & avoids direct JNI errors)
+        if (audioUri != null && isLocalUri && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val bmp: Bitmap? = runCatching {
                 context.contentResolver.loadThumbnail(audioUri, Size(320, 320), null)
             }.getOrNull()
@@ -51,28 +65,7 @@ class AudioArtworkFetcher(
             }
         }
 
-        // 2. Fallback: extract real embedded album art via MediaMetadataRetriever
-        if (audioUri != null) {
-            val embeddedBytes: ByteArray? = runCatching {
-                val mmr = MediaMetadataRetriever()
-                try {
-                    mmr.setDataSource(context, audioUri)
-                    mmr.embeddedPicture
-                } finally {
-                    runCatching { mmr.release() }
-                }
-            }.getOrNull()
-            if (embeddedBytes != null && embeddedBytes.isNotEmpty() && embeddedBytes.size <= MAX_EMBEDDED_ART_BYTES) {
-                val buf = Buffer().write(embeddedBytes)
-                return SourceResult(
-                    source = ImageSource(source = buf, context = context),
-                    mimeType = null,
-                    dataSource = DataSource.DISK,
-                )
-            }
-        }
-
-        // 3. Final fallback: legacy MediaStore albumart URI
+        // 2. Check legacy MediaStore albumart URI next (cheap stream open; no MediaMetadataRetrieverJNI error logs)
         val albumUriStr = data.albumArtUri
         if (!albumUriStr.isNullOrBlank()) {
             val albumUri = runCatching { Uri.parse(albumUriStr) }.getOrNull()
@@ -88,6 +81,34 @@ class AudioArtworkFetcher(
             }
         }
 
+        // 3. Fallback: extract embedded art via MediaMetadataRetriever only when MediaStore loadThumbnail
+        // couldn't have handled it (API < 29 or non-MediaStore file/SAF URIs).
+        // Calling getEmbeddedPicture() on artless MediaStore tracks on API 29+ triggers repeated
+        // E/MediaMetadataRetrieverJNI: getEmbeddedPicture failed logs.
+        val shouldTryMmr = audioUri != null && isLocalUri &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !isMediaStoreUri)
+        if (shouldTryMmr && audioUri != null) {
+            val embeddedBytes: ByteArray? = runCatching {
+                val mmr = MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(context, audioUri)
+                    val hasAudioOrMime = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+                    if (hasAudioOrMime != null) mmr.embeddedPicture else null
+                } finally {
+                    runCatching { mmr.release() }
+                }
+            }.getOrNull()
+            if (embeddedBytes != null && embeddedBytes.isNotEmpty() && embeddedBytes.size <= MAX_EMBEDDED_ART_BYTES) {
+                val buf = Buffer().write(embeddedBytes)
+                return SourceResult(
+                    source = ImageSource(source = buf, context = context),
+                    mimeType = null,
+                    dataSource = DataSource.DISK,
+                )
+            }
+        }
+
+        missingArtworkCache.put(cacheKey, true)
         return null
     }
 
@@ -101,5 +122,6 @@ class AudioArtworkFetcher(
 
     companion object {
         private const val MAX_EMBEDDED_ART_BYTES = 8 * 1024 * 1024
+        private val missingArtworkCache = LruCache<String, Boolean>(512)
     }
 }

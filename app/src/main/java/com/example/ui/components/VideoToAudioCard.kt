@@ -156,15 +156,16 @@ fun VideoToAudioConverterCard(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
+                            val safeProg = if (conversionState.progress.isFinite()) conversionState.progress.coerceIn(0f, 1f) else 0f
                             Text(
-                                text = "${(conversionState.progress * 100).roundToInt()}%",
+                                text = "${(safeProg * 100f).roundToInt()}%",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
                         LinearProgressIndicator(
-                            progress = { conversionState.progress.coerceIn(0f, 1f) },
+                            progress = { if (conversionState.progress.isFinite()) conversionState.progress.coerceIn(0f, 1f) else 0f },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(8.dp)

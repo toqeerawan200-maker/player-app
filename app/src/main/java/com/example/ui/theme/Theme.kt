@@ -31,7 +31,7 @@ val VeloShapes = Shapes(
 
 @Composable
 fun VeloPlayTheme(
-    appThemeId: AppThemeId = AppThemeId.MADINAH_EMERALD,
+    appThemeId: AppThemeId = AppThemeId.OTTOMAN_ROYAL,
     followSystemLightDark: Boolean = false,
     fontSizeScale: FontSizeScale = FontSizeScale.DEFAULT,
     boldTextEnabled: Boolean = true,

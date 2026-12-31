@@ -101,7 +101,7 @@ class MediaExportService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             return NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_veloplay_mark)
+                .setSmallIcon(R.drawable.ic_veloplay_notification)
                 .setContentTitle(title)
                 .setContentText(if (indeterminate) "Processing…" else "Exporting $progressPct%")
                 .setOngoing(true)

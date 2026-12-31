@@ -71,6 +71,7 @@ data class PlaybackUiState(
     val queue: List<MediaItemData> = emptyList(),
     val currentIndex: Int = -1,
     val isPlaying: Boolean = false,
+    val playWhenReady: Boolean = false,
     val isBuffering: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
@@ -178,6 +179,9 @@ class PlayerController(
     private var subtitleSyncJob: Job? = null
     private var swFallbackTriedForUri: String? = null
     private var audioDisableTriedForUri: String? = null
+    private var bufferingWatchdogJob: Job? = null
+    private var bufferingRetryDoneForUri: String? = null
+    private var lastPlayPauseTapElapsedMs: Long = 0L
 
     // Full source list + sliding window bounds (max 100 items sent to ExoPlayer / Binder IPC)
     private var fullLibraryQueue: List<MediaItemData> = emptyList()
@@ -191,14 +195,33 @@ class PlayerController(
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) {
                 consecutiveErrorCount = 0
+                cancelBufferingWatchdog()
                 if (continuousPlaybackStartElapsedMs == 0L) {
                     continuousPlaybackStartElapsedMs = SystemClock.elapsedRealtime()
                 }
             } else {
                 continuousPlaybackStartElapsedMs = 0L
             }
-            _uiState.update { it.copy(isPlaying = isPlaying, errorMessage = if (isPlaying) null else it.errorMessage) }
+            val pwr = runCatching { activePlayer()?.playWhenReady }.getOrNull() ?: isPlaying
+            _uiState.update {
+                it.copy(
+                    isPlaying = isPlaying,
+                    playWhenReady = pwr,
+                    isBuffering = if (isPlaying) false else it.isBuffering,
+                    errorMessage = if (isPlaying) null else it.errorMessage,
+                )
+            }
             if (isPlaying) startTicker() else stopTicker()
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            _uiState.update { it.copy(playWhenReady = playWhenReady) }
+            val state = runCatching { activePlayer()?.playbackState }.getOrNull() ?: Player.STATE_IDLE
+            if (playWhenReady && (state == Player.STATE_BUFFERING || state == Player.STATE_IDLE)) {
+                startBufferingWatchdog()
+            } else if (!playWhenReady || state == Player.STATE_READY || state == Player.STATE_ENDED) {
+                cancelBufferingWatchdog()
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -206,12 +229,20 @@ class PlayerController(
                 val player = activePlayer() ?: return
                 if (playbackState == Player.STATE_READY) {
                     consecutiveErrorCount = 0
+                    cancelBufferingWatchdog()
                 }
+                val bufferingNow = playbackState == Player.STATE_BUFFERING
                 _uiState.update {
                     it.copy(
-                        isBuffering = playbackState == Player.STATE_BUFFERING,
+                        isBuffering = bufferingNow,
+                        playWhenReady = player.playWhenReady,
                         durationMs = player.duration.takeIf { d -> d > 0L } ?: it.currentItem?.durationMs ?: 0L,
                     )
+                }
+                if (bufferingNow && player.playWhenReady) {
+                    startBufferingWatchdog()
+                } else {
+                    cancelBufferingWatchdog()
                 }
                 if (playbackState == Player.STATE_ENDED && _uiState.value.sleepAtEndOfTrack) {
                     cancelSleepTimer()
@@ -711,6 +742,8 @@ class PlayerController(
             _uiState.update { state ->
                 state.copy(
                     isPlaying = player.isPlaying,
+                    playWhenReady = player.playWhenReady,
+                    isBuffering = player.playbackState == Player.STATE_BUFFERING,
                     positionMs = player.currentPosition.coerceAtLeast(0L),
                     durationMs = player.duration.takeIf { d -> d > 0L } ?: state.durationMs,
                     shuffleEnabled = player.shuffleModeEnabled,
@@ -719,6 +752,78 @@ class PlayerController(
                 )
             }
             if (player.isPlaying) startTicker()
+        }
+    }
+
+    private fun cancelBufferingWatchdog() {
+        bufferingWatchdogJob?.cancel()
+        bufferingWatchdogJob = null
+    }
+
+    private fun isLocalMediaUri(uriStr: String?): Boolean {
+        if (uriStr.isNullOrBlank()) return false
+        return uriStr.startsWith("content://", ignoreCase = true) ||
+            uriStr.startsWith("file://", ignoreCase = true) ||
+            uriStr.startsWith("/")
+    }
+
+    private fun startBufferingWatchdog() {
+        val currentUri = _uiState.value.currentItem?.uri ?: return
+        if (!isLocalMediaUri(currentUri)) return
+        if (bufferingWatchdogJob?.isActive == true) return
+        bufferingWatchdogJob = scope.launch {
+            delay(4_000L)
+            val player = activePlayer() ?: return@launch
+            val stillStuck = player.playWhenReady &&
+                !player.isPlaying &&
+                (player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_IDLE)
+            if (!stillStuck) return@launch
+
+            if (bufferingRetryDoneForUri != currentUri) {
+                bufferingRetryDoneForUri = currentUri
+                Log.w(TAG, "Watchdog: local file stuck preparing >4s — retrying prepare()")
+                val pos = runCatching { player.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
+                runCatching {
+                    player.prepare()
+                    if (pos > 0L) player.seekTo(pos)
+                    player.playWhenReady = true
+                }
+                delay(4_000L)
+                val player2 = activePlayer() ?: return@launch
+                val stuckAfterRetry = player2.playWhenReady &&
+                    !player2.isPlaying &&
+                    (player2.playbackState == Player.STATE_BUFFERING || player2.playbackState == Player.STATE_IDLE)
+                if (!stuckAfterRetry) return@launch
+            }
+
+            if (swFallbackTriedForUri != currentUri && activePrefs.decoderMode != DecoderMode.SOFTWARE) {
+                swFallbackTriedForUri = currentUri
+                Log.w(TAG, "Watchdog: switching to Software Decoder (SW) after buffering timeout")
+                onDecoderModeRequested?.invoke(DecoderMode.SOFTWARE)
+                _uiState.update {
+                    it.copy(
+                        isBuffering = true,
+                        errorMessage = "Slow decoder — switching to Software Decoder (SW)…",
+                    )
+                }
+                delay(4_000L)
+                val player3 = activePlayer() ?: return@launch
+                val stuckAfterSw = player3.playWhenReady &&
+                    !player3.isPlaying &&
+                    (player3.playbackState == Player.STATE_BUFFERING || player3.playbackState == Player.STATE_IDLE)
+                if (!stuckAfterSw) return@launch
+            }
+
+            Log.e(TAG, "Watchdog: playback stalled for $currentUri — surfacing Retry UI")
+            runCatching { activePlayer()?.playWhenReady = false }
+            _uiState.update {
+                it.copy(
+                    isPlaying = false,
+                    playWhenReady = false,
+                    isBuffering = false,
+                    errorMessage = "This file took too long to prepare. Tap Retry or try Software Decoder (SW).",
+                )
+            }
         }
     }
 
@@ -844,7 +949,9 @@ class PlayerController(
                         durationMs = prepared.targetItem.durationMs,
                     )
 
-                    runCatching { onPlaybackItemStarted?.invoke(prepared.targetItem) }
+                    if (!prepared.targetItem.uri.startsWith("vault://", ignoreCase = true)) {
+                        runCatching { onPlaybackItemStarted?.invoke(prepared.targetItem) }
+                    }
 
                     withPlayer { player ->
                         player.setMediaItems(prepared.mediaItems, prepared.startIdx, ioParams.first.coerceAtLeast(0L))
@@ -1082,15 +1189,39 @@ class PlayerController(
     }
 
     fun togglePlayPause() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastPlayPauseTapElapsedMs < 150L) return
+        lastPlayPauseTapElapsedMs = now
+
         withPlayer { player ->
-            if (player.isPlaying) {
+            val hadError = player.playerError != null || _uiState.value.errorMessage != null
+            val shouldPause = player.playWhenReady && !hadError && player.playbackState != Player.STATE_ENDED && player.playbackState != Player.STATE_IDLE
+            if (shouldPause) {
+                cancelBufferingWatchdog()
+                _uiState.update { it.copy(playWhenReady = false, isPlaying = false, isBuffering = false) }
                 player.pause()
                 saveCurrentProgressNow()
             } else {
-                if (player.playbackState == Player.STATE_ENDED) {
-                    player.seekTo(0L)
+                val pos = runCatching { player.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
+                _uiState.update {
+                    it.copy(
+                        playWhenReady = true,
+                        errorMessage = null,
+                        isBuffering = player.playbackState != Player.STATE_READY,
+                    )
+                }
+                when {
+                    player.playbackState == Player.STATE_ENDED -> {
+                        player.seekTo(0L)
+                        player.prepare()
+                    }
+                    player.playbackState == Player.STATE_IDLE || hadError -> {
+                        player.prepare()
+                        if (pos > 0L) player.seekTo(pos)
+                    }
                 }
                 player.play()
+                startBufferingWatchdog()
             }
         }
     }
@@ -1737,6 +1868,7 @@ class PlayerController(
         runCatching {
             val state = _uiState.value
             val item = state.currentItem ?: return
+            if (item.uri.startsWith("vault://", ignoreCase = true)) return
             val pos = runCatching { activePlayer()?.currentPosition }.getOrNull() ?: _positionState.value.positionMs
             val dur = runCatching { activePlayer()?.duration?.takeIf { it > 0L } }.getOrNull() ?: state.durationMs
             if (dur > 0L) {
@@ -1768,10 +1900,11 @@ class PlayerController(
                 putString("kind", kind.name)
                 putString("folder", folderName)
             }
-            val parsedArt = safeParseUri(albumArtUri)
+            val isVaultItem = uri.startsWith("vault://", ignoreCase = true)
+            val parsedArt = if (isVaultItem) null else safeParseUri(albumArtUri)
             val metadata = MediaMetadata.Builder()
-                .setTitle(title.ifBlank { "Untitled" })
-                .setArtist(artistOrFolder.ifBlank { "VeloPlay" })
+                .setTitle(if (isVaultItem) "Private Media" else title.ifBlank { "Untitled" })
+                .setArtist(if (isVaultItem) "Vault" else artistOrFolder.ifBlank { "VeloPlay" })
                 .apply { if (parsedArt != null) setArtworkUri(parsedArt) }
                 .setExtras(extras)
                 .build()

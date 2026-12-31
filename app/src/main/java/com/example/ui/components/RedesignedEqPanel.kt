@@ -815,7 +815,10 @@ private fun InteractiveEqCurveCanvas(
                             val count = EqualizerPresets.BandCount
                             val padX = 20.dp.toPx()
                             val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
-                            val idx = (((pos.x - padX) / usableW) * (count - 1)).roundToInt().coerceIn(0, count - 1)
+                            val relX = if (pos.x.isFinite()) ((pos.x - padX) / usableW) else 0f
+                            val idx = (relX.takeIf { it.isFinite() } ?: 0f)
+                                .coerceIn(0f, 1f)
+                                .let { (it * (count - 1)).roundToInt().coerceIn(0, count - 1) }
                             onDoubleTapBand(idx)
                         },
                     )
@@ -829,11 +832,15 @@ private fun InteractiveEqCurveCanvas(
                         val padY = 18.dp.toPx()
                         val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
                         val usableH = (size.height - padY * 2f).coerceAtLeast(1f)
-                        val bandIdx = (((down.position.x - padX) / usableW) * (count - 1)).roundToInt().coerceIn(0, count - 1)
+                        val relX = if (down.position.x.isFinite()) ((down.position.x - padX) / usableW) else 0f
+                        val bandIdx = (relX.takeIf { it.isFinite() } ?: 0f)
+                            .coerceIn(0f, 1f)
+                            .let { (it * (count - 1)).roundToInt().coerceIn(0, count - 1) }
                         onDragStart(bandIdx)
 
                         fun applyY(y: Float) {
-                            val norm = 1f - ((y - padY) / usableH).coerceIn(0f, 1f)
+                            val safeY = if (y.isFinite()) y else padY
+                            val norm = 1f - ((safeY - padY) / usableH).coerceIn(0f, 1f)
                             val db = (norm * 30f - 15f).coerceIn(-15f, 15f)
                             onBandChange(bandIdx, db)
                         }
@@ -1003,7 +1010,7 @@ private fun CompactEqLevelMeter(
             }
         }
         Text(
-            text = if (isPlaying) "${(level * 100).roundToInt()}%" else "IDLE",
+            text = if (isPlaying) "${(level.takeIf { it.isFinite() }?.coerceIn(0f, 1f)?.times(100f) ?: 0f).roundToInt()}%" else "IDLE",
             style = MaterialTheme.typography.labelSmall,
             color = if (peak > 0.88f) peakColor else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,

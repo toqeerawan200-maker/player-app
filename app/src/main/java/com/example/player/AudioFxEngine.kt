@@ -204,7 +204,8 @@ class AudioFxEngine(
                 val maxMb = range[1].toInt()
                 for (i in 0 until numBands) {
                     val mappedDb = interpolateBandDb(state, i, numBands)
-                    val mb = (mappedDb * 100f).roundToInt().coerceIn(minMb, maxMb).toShort()
+                    val safeDb = if (mappedDb.isFinite()) mappedDb else 0f
+                    val mb = (safeDb * 100f).roundToInt().coerceIn(minMb, maxMb).toShort()
                     eq.setBandLevel(i.toShort(), mb)
                 }
             }

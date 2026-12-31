@@ -52,6 +52,9 @@ class AppContainer(application: Application) {
     }
     val audioFxEngine: AudioFxEngine by lazy { AudioFxEngine() }
     val audioFocusManager: AudioFocusManager by lazy { AudioFocusManager(application) }
+    val vaultStorage: com.example.vault.VaultStorageManager by lazy {
+        com.example.vault.VaultStorageManager(application)
+    }
     val playerController: PlayerController by lazy {
         PlayerController(
             context = application,
@@ -115,8 +118,10 @@ class VeloPlayApp : Application(), ImageLoaderFactory {
             override fun onActivityDestroyed(activity: Activity) = Unit
         })
 
-        // Read historical ANR exit reasons off the main thread (API 30+)
+        // Read historical ANR exit reasons and scrub leftover temp files off the main thread
         ioExecutor.execute {
+            runCatching { container.vaultStorage.cleanTempDecryptedFiles() }
+            runCatching { com.example.editor.MediaOutputStore.cleanupTempFiles(this@VeloPlayApp) }
             collectHistoricalAnrExitReasons(this@VeloPlayApp)
         }
     }
@@ -144,12 +149,21 @@ class VeloPlayApp : Application(), ImageLoaderFactory {
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("media_thumb_cache"))
-                    .maxSizeBytes(128L * 1024L * 1024L)
+                    .maxSizeBytes(100L * 1024L * 1024L)
                     .build()
             }
             .allowHardware(true)
             .crossfade(false)
             .build()
+    }
+
+    data class CacheBreakdown(
+        val thumbnailBytes: Long = 0L,
+        val waveformBytes: Long = 0L,
+        val vaultTempBytes: Long = 0L,
+        val editorTempBytes: Long = 0L,
+    ) {
+        val totalBytes: Long get() = thumbnailBytes + waveformBytes + vaultTempBytes + editorTempBytes
     }
 
     companion object {
@@ -232,16 +246,60 @@ class VeloPlayApp : Application(), ImageLoaderFactory {
             }.getOrDefault(0L)
         }
 
-        fun getThumbnailCacheBytes(context: Context): Long {
+        @OptIn(coil.annotation.ExperimentalCoilApi::class)
+        fun getCacheBreakdown(context: Context): CacheBreakdown {
             return runCatching {
-                var total = coil.Coil.imageLoader(context).diskCache?.size ?: 0L
+                val thumb = coil.Coil.imageLoader(context).diskCache?.size ?: 0L
+                val wave = computeSize(File(context.cacheDir, "waveform_cache"))
+                val vaultTmp = computeSize(File(context.cacheDir, "vault_temp"))
+                var editorTmp = 0L
                 context.cacheDir?.listFiles()?.forEach { entry ->
-                    if (entry.name != "media_thumb_cache") {
-                        total += computeSize(entry)
+                    if (entry.name != "media_thumb_cache" &&
+                        entry.name != "waveform_cache" &&
+                        entry.name != "vault_temp"
+                    ) {
+                        editorTmp += computeSize(entry)
                     }
                 }
-                total
-            }.getOrDefault(0L)
+                CacheBreakdown(
+                    thumbnailBytes = thumb,
+                    waveformBytes = wave,
+                    vaultTempBytes = vaultTmp,
+                    editorTempBytes = editorTmp,
+                )
+            }.getOrDefault(CacheBreakdown())
+        }
+
+        fun getThumbnailCacheBytes(context: Context): Long {
+            return getCacheBreakdown(context).totalBytes
+        }
+
+        /**
+         * Logs a caught non-fatal exception into the app crash report file without killing the process.
+         */
+        fun recordNonFatal(context: Context, tag: String, throwable: Throwable) {
+            ioExecutor.execute {
+                runCatching {
+                    val stackTraceLines = StringWriter().use { sw ->
+                        PrintWriter(sw).use { pw -> throwable.printStackTrace(pw) }
+                        sw.toString()
+                    }.lineSequence().take(18).joinToString("\n")
+                    val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+                    val entry = buildString {
+                        appendLine()
+                        appendLine("==== NON-FATAL ($tag) $timestamp ====")
+                        appendLine("Exception: ${throwable.javaClass.name}")
+                        appendLine("Message: ${throwable.message ?: "No message"}")
+                        appendLine(stackTraceLines)
+                    }
+                    val target = crashFile(context.applicationContext ?: context)
+                    if (target.exists() && target.length() > MAX_LOG_BYTES) {
+                        target.writeText(target.readText().takeLast(24_000))
+                    }
+                    target.appendText(entry)
+                    Log.e(tag, "Non-fatal error recorded: ${throwable.message}", throwable)
+                }
+            }
         }
 
         fun setSlowMainThreadLoggingEnabled(enabled: Boolean) {
@@ -420,10 +478,10 @@ class VeloPlayApp : Application(), ImageLoaderFactory {
             val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
                 runCatching {
-                    val stackTrace = StringWriter().use { sw ->
+                    val stackTraceLines = StringWriter().use { sw ->
                         PrintWriter(sw).use { pw -> throwable.printStackTrace(pw) }
                         sw.toString()
-                    }
+                    }.lineSequence().take(25).joinToString("\n")
                     val versionName = runCatching { BuildConfig.VERSION_NAME }.getOrDefault("unknown")
                     val versionCode = runCatching { BuildConfig.VERSION_CODE.toString() }.getOrDefault("?")
                     val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
@@ -433,8 +491,10 @@ class VeloPlayApp : Application(), ImageLoaderFactory {
                         appendLine("Android SDK: ${Build.VERSION.SDK_INT} (${Build.VERSION.RELEASE})")
                         appendLine("App Version: $versionName ($versionCode)")
                         appendLine("Thread: ${thread.name}")
-                        appendLine("--- Stack Trace ---")
-                        append(stackTrace)
+                        appendLine("Exception: ${throwable.javaClass.name}")
+                        appendLine("Message: ${throwable.message ?: "No message"}")
+                        appendLine("--- Stack Trace (First 25 lines) ---")
+                        appendLine(stackTraceLines)
                     }
                     crashFile(appContext).writeText(report)
                     Log.e(TAG, "Saved crash report to ${crashFile(appContext).absolutePath}", throwable)

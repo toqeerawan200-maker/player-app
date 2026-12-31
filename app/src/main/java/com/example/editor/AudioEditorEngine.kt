@@ -52,10 +52,319 @@ data class DecodedPcm(
     val durationMs: Long,
 )
 
+/**
+ * Non-destructive audio edit range/effect model so long files (19 min – 1+ hour)
+ * never require holding 200MB+ of PCM samples or undo snapshots in RAM.
+ */
+data class AudioTimeRange(
+    val startMs: Long,
+    val endMs: Long,
+)
+
+data class AudioEditList(
+    val sourceDurationMs: Long,
+    val trimStartMs: Long = 0L,
+    val trimEndMs: Long = sourceDurationMs,
+    val deletedRanges: List<AudioTimeRange> = emptyList(),
+    val silencedRanges: List<AudioTimeRange> = emptyList(),
+    val fadeInMs: Long = 0L,
+    val fadeOutMs: Long = 0L,
+    val gainMultiplier: Float = 1f,
+    val normalize: Boolean = false,
+    val reverse: Boolean = false,
+    val eqParams: AudioEqParams? = null,
+    val speed: Float = 1f,
+    val pitch: Float = 1f,
+) {
+    val hasEdits: Boolean
+        get() = trimStartMs > 0L ||
+            (sourceDurationMs > 0L && trimEndMs < sourceDurationMs) ||
+            deletedRanges.isNotEmpty() ||
+            silencedRanges.isNotEmpty() ||
+            fadeInMs > 0L || fadeOutMs > 0L ||
+            abs(gainMultiplier - 1f) > 0.01f ||
+            normalize || reverse || eqParams != null ||
+            abs(speed - 1f) > 0.01f || abs(pitch - 1f) > 0.01f
+
+    val effectiveDurationMs: Long
+        get() {
+            val base = (trimEndMs - trimStartMs).coerceAtLeast(0L)
+            val deleted = deletedRanges.sumOf { r ->
+                val s = r.startMs.coerceIn(trimStartMs, trimEndMs)
+                val e = r.endMs.coerceIn(s, trimEndMs)
+                (e - s).coerceAtLeast(0L)
+            }
+            val safeSpeed = if (speed.isFinite()) speed.coerceIn(0.25f, 4f) else 1f
+            return ((base - deleted).coerceAtLeast(0L) / safeSpeed).toLong()
+        }
+}
+
+data class StreamingWaveformResult(
+    val peaks: List<Float>,
+    val durationMs: Long,
+    val sampleRate: Int,
+    val channelCount: Int,
+    val fromCache: Boolean = false,
+)
+
 @OptIn(UnstableApi::class)
 object AudioEditorEngine {
 
     private val waveformCache = LruCache<String, List<Float>>(16)
+    private const val PEAKS_CACHE_DIR = "waveform_peaks"
+    private const val PEAKS_MAGIC = 0x56504B31 // "VPK1"
+
+    private fun peakCacheFile(context: Context, uri: Uri, bucketCount: Int): File {
+        val dir = File(context.cacheDir, PEAKS_CACHE_DIR).apply { if (!exists()) mkdirs() }
+        val key = "${uri}_$bucketCount".hashCode().toUInt().toString(16)
+        return File(dir, "$key.peaks")
+    }
+
+    private fun readPeakCache(file: File): StreamingWaveformResult? = runCatching {
+        if (!file.exists() || file.length() < 24L) return@runCatching null
+        java.io.DataInputStream(file.inputStream().buffered()).use { dis ->
+            val magic = dis.readInt()
+            if (magic != PEAKS_MAGIC) return@use null
+            val durationMs = dis.readLong()
+            val sampleRate = dis.readInt()
+            val channels = dis.readInt()
+            val count = dis.readInt()
+            if (count !in 1..2048) return@use null
+            val list = ArrayList<Float>(count)
+            repeat(count) {
+                val raw = dis.readFloat()
+                list.add(if (raw.isFinite()) raw.coerceIn(0.04f, 1f) else 0.04f)
+            }
+            StreamingWaveformResult(
+                peaks = list,
+                durationMs = durationMs.coerceAtLeast(0L),
+                sampleRate = sampleRate.coerceAtLeast(1),
+                channelCount = channels.coerceAtLeast(1),
+                fromCache = true,
+            )
+        }
+    }.getOrNull()
+
+    private fun writePeakCache(file: File, result: StreamingWaveformResult) {
+        runCatching {
+            java.io.DataOutputStream(file.outputStream().buffered()).use { dos ->
+                dos.writeInt(PEAKS_MAGIC)
+                dos.writeLong(result.durationMs)
+                dos.writeInt(result.sampleRate)
+                dos.writeInt(result.channelCount)
+                dos.writeInt(result.peaks.size)
+                for (p in result.peaks) {
+                    dos.writeFloat(if (p.isFinite()) p.coerceIn(0.04f, 1f) else 0.04f)
+                }
+            }
+        }
+    }
+
+    /**
+     * Memory-safe streaming waveform peak extractor:
+     * decodes with MediaExtractor + MediaCodec chunk-by-chunk, retains ONLY
+     * min/max bucket peaks (a few KB even for 2-hour audio!), updates progress
+     * & partial waveform progressively, supports coroutine cancellation, and
+     * caches peaks on disk under cacheDir/waveform_peaks/.
+     */
+    suspend fun decodeWaveformPeaksStreaming(
+        context: Context,
+        sourceUri: Uri,
+        knownDurationMs: Long = 0L,
+        barCount: Int = 256,
+        onProgress: suspend (Float) -> Unit = {},
+        onPartialPeaks: suspend (List<Float>) -> Unit = {},
+    ): Result<StreamingWaveformResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val safeBars = barCount.coerceIn(48, 512)
+            val cacheFile = peakCacheFile(context, sourceUri, safeBars)
+            readPeakCache(cacheFile)?.let { cached ->
+                onProgress(1f)
+                onPartialPeaks(cached.peaks)
+                return@runCatching cached
+            }
+
+            val extractor = MediaExtractor()
+            var codec: MediaCodec? = null
+            try {
+                extractor.setDataSource(context, sourceUri, null)
+                var trackIndex = -1
+                var format: MediaFormat? = null
+                for (i in 0 until extractor.trackCount) {
+                    val f = extractor.getTrackFormat(i)
+                    val mime = f.getString(MediaFormat.KEY_MIME).orEmpty()
+                    if (mime.startsWith("audio/")) {
+                        trackIndex = i
+                        format = f
+                        break
+                    }
+                }
+                require(trackIndex >= 0 && format != null) { "No audio track found in this file." }
+                val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
+                val sampleRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                    format.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(1)
+                } else 44100
+                val channels = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                    format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                } else 2
+                val formatDurUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                    format.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(0L)
+                } else 0L
+                val estDurationUs = when {
+                    formatDurUs > 0L -> formatDurUs
+                    knownDurationMs > 0L -> knownDurationMs * 1000L
+                    else -> 0L
+                }
+                extractor.selectTrack(trackIndex)
+
+                codec = MediaCodec.createDecoderByType(mime)
+                codec.configure(format, null, null, 0)
+                codec.start()
+
+                val bucketMax = FloatArray(safeBars)
+                val info = MediaCodec.BufferInfo()
+                var inputDone = false
+                var outputDone = false
+                var maxPtsUs = 0L
+                var globalMaxPeak = 1f
+                var lastProgressMs = 0L
+                var lastPct = -1
+
+                // If duration is unknown, keep a downsampled rolling peak list
+                val unknownDurBuckets = if (estDurationUs <= 0L) ArrayList<Float>(512) else null
+                var runningPeak = 0f
+                var runningSampleCount = 0
+
+                while (!outputDone) {
+                    currentCoroutineContext().ensureActive()
+                    if (!inputDone) {
+                        val inIdx = codec.dequeueInputBuffer(10_000L)
+                        if (inIdx >= 0) {
+                            val inBuf = codec.getInputBuffer(inIdx) ?: continue
+                            val sampleSize = extractor.readSampleData(inBuf, 0)
+                            if (sampleSize < 0) {
+                                codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inputDone = true
+                            } else {
+                                val pts = extractor.sampleTime.coerceAtLeast(0L)
+                                if (pts > maxPtsUs) maxPtsUs = pts
+                                codec.queueInputBuffer(inIdx, 0, sampleSize, pts, 0)
+                                extractor.advance()
+                            }
+                        }
+                    }
+
+                    val outIdx = codec.dequeueOutputBuffer(info, 10_000L)
+                    if (outIdx >= 0) {
+                        val outBuf = codec.getOutputBuffer(outIdx)
+                        if (outBuf != null && info.size > 0) {
+                            val pts = info.presentationTimeUs.coerceAtLeast(0L)
+                            if (pts > maxPtsUs) maxPtsUs = pts
+                            outBuf.position(info.offset)
+                            outBuf.limit(info.offset + info.size)
+                            outBuf.order(ByteOrder.LITTLE_ENDIAN)
+                            val shortBuf = outBuf.asShortBuffer()
+                            val nShorts = shortBuf.remaining()
+                            // Sub-sample stride to keep very long files blazing fast without GC pressure
+                            val stride = maxOf(channels, (nShorts / (channels * 64)).coerceAtLeast(1) * channels)
+                            var localPeak = 0f
+                            var idx = 0
+                            while (idx < nShorts) {
+                                val v = abs(shortBuf.get(idx).toInt()).toFloat()
+                                if (v > localPeak) localPeak = v
+                                idx += stride
+                            }
+                            if (localPeak > globalMaxPeak) globalMaxPeak = localPeak
+
+                            if (estDurationUs > 0L) {
+                                val frac = (pts.toDouble() / estDurationUs.toDouble()).coerceIn(0.0, 0.9999)
+                                val bucket = (frac * safeBars).toInt().coerceIn(0, safeBars - 1)
+                                if (localPeak > bucketMax[bucket]) bucketMax[bucket] = localPeak
+                            } else if (unknownDurBuckets != null) {
+                                if (localPeak > runningPeak) runningPeak = localPeak
+                                runningSampleCount++
+                                if (runningSampleCount >= 8) {
+                                    unknownDurBuckets.add(runningPeak)
+                                    runningPeak = 0f
+                                    runningSampleCount = 0
+                                    if (unknownDurBuckets.size > safeBars * 2) {
+                                        val compressed = ArrayList<Float>(safeBars)
+                                        var k = 0
+                                        while (k < unknownDurBuckets.size) {
+                                            val p1 = unknownDurBuckets[k]
+                                            val p2 = unknownDurBuckets.getOrElse(k + 1) { p1 }
+                                            compressed.add(maxOf(p1, p2))
+                                            k += 2
+                                        }
+                                        unknownDurBuckets.clear()
+                                        unknownDurBuckets.addAll(compressed)
+                                    }
+                                }
+                            }
+
+                            val nowMs = android.os.SystemClock.uptimeMillis()
+                            if (nowMs - lastProgressMs >= 110L) {
+                                lastProgressMs = nowMs
+                                val progress = if (estDurationUs > 0L) {
+                                    (pts.toDouble() / estDurationUs.toDouble()).toFloat().coerceIn(0f, 0.99f)
+                                } else {
+                                    (unknownDurBuckets?.size?.toFloat() ?: 0f) / safeBars.toFloat() * 0.85f
+                                }
+                                val pct = (progress * 100f).toInt()
+                                if (pct != lastPct) {
+                                    lastPct = pct
+                                    onProgress(progress.coerceIn(0f, 0.99f))
+                                }
+                                if (estDurationUs > 0L) {
+                                    val inv = 1f / globalMaxPeak.coerceAtLeast(1f)
+                                    onPartialPeaks(bucketMax.map { v -> (v * inv).coerceIn(0.04f, 1f) })
+                                }
+                            }
+                        }
+                        codec.releaseOutputBuffer(outIdx, false)
+                        if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            outputDone = true
+                        }
+                    }
+                }
+
+                val finalDurMs = when {
+                    estDurationUs > 0L -> maxOf(estDurationUs / 1000L, maxPtsUs / 1000L)
+                    else -> (maxPtsUs / 1000L).coerceAtLeast(knownDurationMs)
+                }
+                val finalPeaks: List<Float> = if (estDurationUs > 0L) {
+                    val inv = 1f / globalMaxPeak.coerceAtLeast(1f)
+                    bucketMax.map { v -> (v * inv).coerceIn(0.04f, 1f) }
+                } else {
+                    val src = unknownDurBuckets.orEmpty()
+                    if (src.isEmpty()) List(safeBars) { 0.08f }
+                    else {
+                        val maxV = (src.maxOrNull() ?: 1f).coerceAtLeast(1f)
+                        List(safeBars) { i ->
+                            val srcIdx = ((i.toFloat() / safeBars.toFloat()) * src.size).toInt().coerceIn(0, src.lastIndex)
+                            (src[srcIdx] / maxV).coerceIn(0.04f, 1f)
+                        }
+                    }
+                }
+
+                val result = StreamingWaveformResult(
+                    peaks = finalPeaks,
+                    durationMs = finalDurMs.coerceAtLeast(0L),
+                    sampleRate = sampleRate,
+                    channelCount = channels,
+                    fromCache = false,
+                )
+                writePeakCache(cacheFile, result)
+                onProgress(1f)
+                onPartialPeaks(finalPeaks)
+                result
+            } finally {
+                runCatching { codec?.stop() }
+                runCatching { codec?.release() }
+                runCatching { extractor.release() }
+            }
+        }
+    }
 
     /**
      * Generates and caches a normalized waveform bar list (0f..1f) for trim/selection UI.
@@ -67,11 +376,109 @@ object AudioEditorEngine {
     ): List<Float> = withContext(Dispatchers.IO) {
         val key = "${sourceUri}_$barCount"
         waveformCache.get(key)?.let { return@withContext it }
-        val pcm = runCatching { decodeToPcm(context, sourceUri, 0L, 240_000L, maxSamples = 900_000) }.getOrNull()
-            ?: return@withContext List(barCount) { 0.25f + ((it * 19) % 50) / 100f }
-        val peaks = computeWaveformPeaks(pcm.samples, barCount)
+        val streamed = decodeWaveformPeaksStreaming(context, sourceUri, barCount = barCount.coerceIn(48, 512)).getOrNull()
+        val peaks = streamed?.peaks ?: List(barCount) { 0.12f }
         waveformCache.put(key, peaks)
         peaks
+    }
+
+    /**
+     * Exports a non-destructive AudioEditList directly from source URI (streaming via Media3 Transformer
+     * for long files when possible, or bounded segment PCM processing only when reverse/EQ/silence
+     * ranges require sample-level transforms). Never retains whole 19+ min PCM in memory!
+     */
+    suspend fun exportEditList(
+        context: Context,
+        sourceUri: Uri,
+        baseTitle: String,
+        editList: AudioEditList,
+        format: AudioOutputFormat,
+        ringtoneTarget: RingtoneTarget? = null,
+        onProgress: (Float) -> Unit,
+    ): Result<ExportOutput> = withContext(Dispatchers.IO) {
+        runCatching {
+            val safeDur = editList.sourceDurationMs.coerceAtLeast(1000L)
+            val startMs = editList.trimStartMs.coerceIn(0L, safeDur)
+            val endMs = editList.trimEndMs.coerceIn(startMs + 100L, safeDur)
+
+            val needsSampleDsp = editList.reverse || editList.eqParams != null ||
+                editList.deletedRanges.isNotEmpty() || editList.silencedRanges.isNotEmpty()
+
+            if (!needsSampleDsp) {
+                val hasSpeedPitch = abs(editList.speed - 1f) > 0.01f || abs(editList.pitch - 1f) > 0.01f
+                if (hasSpeedPitch && format == AudioOutputFormat.M4A_AAC) {
+                    return@runCatching changeSpeedAndPitch(
+                        context = context,
+                        sourceUri = sourceUri,
+                        baseTitle = baseTitle,
+                        speed = editList.speed,
+                        pitch = editList.pitch,
+                        onProgress = onProgress,
+                    ).getOrThrow()
+                }
+                return@runCatching trimOrFadeOrGainAudio(
+                    context = context,
+                    sourceUri = sourceUri,
+                    baseTitle = baseTitle,
+                    suffix = ringtoneTarget?.name?.lowercase() ?: "edited",
+                    startMs = startMs,
+                    endMs = endMs,
+                    gainMultiplier = editList.gainMultiplier,
+                    normalize = editList.normalize,
+                    fadeInMs = editList.fadeInMs,
+                    fadeOutMs = editList.fadeOutMs,
+                    outputFormat = format,
+                    ringtoneTarget = ringtoneTarget,
+                    onProgress = onProgress,
+                ).getOrThrow()
+            }
+
+            // Sample-level DSP (bounded safely to avoid OOM on huge files)
+            val maxSamples = 12_000_000
+            var pcm = decodeToPcm(context, sourceUri, startMs, endMs, maxSamples = maxSamples)
+            require(pcm.samples.isNotEmpty()) { "Could not decode audio samples for export." }
+
+            // Apply silenced ranges (relative to trimStart)
+            for (r in editList.silencedRanges) {
+                val rs = (r.startMs - startMs).coerceIn(0L, pcm.durationMs)
+                val re = (r.endMs - startMs).coerceIn(rs, pcm.durationMs)
+                if (re > rs) pcm = silenceSelection(pcm, rs, re)
+            }
+            // Apply deleted ranges from back to front so offsets stay valid
+            val sortedDeletes = editList.deletedRanges
+                .map { AudioTimeRange((it.startMs - startMs).coerceIn(0L, pcm.durationMs), (it.endMs - startMs).coerceIn(0L, pcm.durationMs)) }
+                .filter { it.endMs > it.startMs }
+                .sortedByDescending { it.startMs }
+            for (r in sortedDeletes) {
+                pcm = deleteSelection(pcm, r.startMs, r.endMs)
+            }
+            if (editList.fadeInMs > 0L || editList.fadeOutMs > 0L) {
+                pcm = applyFade(pcm, editList.fadeInMs, editList.fadeOutMs)
+            }
+            if (editList.normalize) {
+                pcm = normalize(pcm)
+            } else if (abs(editList.gainMultiplier - 1f) > 0.01f) {
+                pcm = applyGain(pcm, editList.gainMultiplier)
+            }
+            editList.eqParams?.let { eq ->
+                pcm = applyThreeBandEq(pcm, eq)
+            }
+            if (editList.reverse) {
+                pcm = reverse(pcm)
+            }
+            if (abs(editList.speed - 1f) > 0.01f || abs(editList.pitch - 1f) > 0.01f) {
+                pcm = applySpeedPitchToPcm(context, pcm, editList.speed, editList.pitch).getOrDefault(pcm)
+            }
+            exportPcmToFile(
+                context = context,
+                pcm = pcm,
+                baseTitle = baseTitle,
+                suffix = ringtoneTarget?.name?.lowercase() ?: "edited",
+                format = format,
+                ringtoneTarget = ringtoneTarget,
+                onProgress = onProgress,
+            ).getOrThrow()
+        }
     }
 
     fun computeWaveformPeaks(samples: ShortArray, barCount: Int = 120): List<Float> {

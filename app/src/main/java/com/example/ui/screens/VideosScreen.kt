@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -112,6 +113,7 @@ fun VideosScreen(
     onBatchLockToVault: (List<MediaItemData>) -> Unit = {},
     onBatchDelete: (List<MediaItemData>) -> Unit = {},
     onOpenSettings: () -> Unit,
+    onOpenVault: () -> Unit = {},
     safeModeEnabled: Boolean = false,
     onTurnSafeModeFeaturesBackOn: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -258,6 +260,22 @@ fun VideosScreen(
                                 onRescan()
                             },
                             modifier = Modifier.testTag("video_rescan_btn"),
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "Private Vault",
+                                    fontWeight = FontWeight.Bold,
+                                    color = theme.colors.onSurface,
+                                )
+                            },
+                            leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                            colors = menuColors,
+                            onClick = {
+                                showOverflowMenu = false
+                                onOpenVault()
+                            },
+                            modifier = Modifier.testTag("video_open_vault_btn"),
                         )
                     }
                 }

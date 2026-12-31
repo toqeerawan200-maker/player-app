@@ -90,7 +90,6 @@ enum class MusicTopTab(val label: String) {
     PLAYLISTS("Playlists"),
     RECENT("Recent"),
     FAVOURITES("Favourites"),
-    VAULT("Vault"),
 }
 
 @Immutable
@@ -123,7 +122,7 @@ data class RootChromePrefs(
     val showTabLabels: Boolean = true,
     val customVolumeHudEnabled: Boolean = true,
     val shakeToSkipEnabled: Boolean = false,
-    val appThemeId: String = "MADINAH_EMERALD",
+    val appThemeId: String = "OTTOMAN_ROYAL",
     val autoIslamicThemeEnabled: Boolean = false,
     val dismissedIslamicSuggestionKey: String = "",
 )
@@ -277,6 +276,26 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     val vaultBiometricEnabled: StateFlow<Boolean> = repo.vaultBiometricEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    val vaultFlagSecureEnabled: StateFlow<Boolean> = repo.vaultFlagSecureEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    val vaultAutoLockSeconds: StateFlow<Int> = repo.vaultAutoLockSeconds
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val vaultFirstNoticeDismissed: StateFlow<Boolean> = repo.vaultFirstNoticeDismissed
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val vaultStorage: com.example.vault.VaultStorageManager
+        get() = container.vaultStorage
+
+    val vaultIndex: StateFlow<com.example.vault.VaultIndex> = container.vaultStorage.indexFlow
+    val vaultProgress: StateFlow<com.example.vault.VaultProgressState> = container.vaultStorage.progressFlow
+
+    @Volatile
+    var isPickingVaultFiles: Boolean = false
+    private var vaultBackgroundedAtMs: Long = 0L
+    private var lastExternalVaultDocLaunchMs: Long = 0L
 
     val safeModeEnabled: StateFlow<Boolean> = repo.safeModeEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
@@ -582,6 +601,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 }
         }
         viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repo.migrateLegacyGreenDefaultIfNeeded() }
             _thumbnailCacheBytes.value = VeloPlayApp.getThumbnailCacheBytes(container.appContext)
         }
         viewModelScope.launch {
@@ -600,9 +620,29 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         _selectedMusicTab.value = tab
     }
 
-    fun openMusicVault() {
-        _selectedMusicTab.value = MusicTopTab.VAULT
-        _selectedTab.value = AppTab.MUSIC
+    private val _isVaultScreenOpen = MutableStateFlow(false)
+    val isVaultScreenOpen: StateFlow<Boolean> = _isVaultScreenOpen.asStateFlow()
+
+    val vaultLastError: StateFlow<String?> = container.vaultStorage.lastError
+
+    fun openVaultScreen() {
+        _isVaultScreenOpen.value = true
+        ensureVaultLoaded()
+    }
+
+    fun closeVaultScreen() {
+        _isVaultScreenOpen.value = false
+        _isVaultUnlocked.value = false
+        viewModelScope.launch(Dispatchers.IO) {
+            container.vaultStorage.cleanTempDecryptedFiles()
+        }
+    }
+
+    fun retryLoadVault() {
+        container.vaultStorage.clearError()
+        viewModelScope.launch {
+            container.vaultStorage.ensureLoaded(forceRetry = true)
+        }
     }
 
     fun onPermissionStatusChanged(granted: Boolean) {
@@ -832,6 +872,12 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setVaultUnlocked(unlocked: Boolean) {
         _isVaultUnlocked.value = unlocked
+        if (!unlocked) {
+            _isVaultScreenOpen.value = false
+            viewModelScope.launch(Dispatchers.IO) {
+                container.vaultStorage.cleanTempDecryptedFiles()
+            }
+        }
     }
 
     suspend fun setVaultPin(pin: String) {
@@ -854,6 +900,115 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setVaultBiometricEnabled(enabled: Boolean) {
         viewModelScope.launch { repo.setVaultBiometricEnabled(enabled) }
+    }
+
+    fun setVaultFlagSecureEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setVaultFlagSecureEnabled(enabled) }
+    }
+
+    fun setVaultAutoLockSeconds(seconds: Int) {
+        viewModelScope.launch { repo.setVaultAutoLockSeconds(seconds) }
+    }
+
+    fun dismissVaultFirstNotice() {
+        viewModelScope.launch { repo.setVaultFirstNoticeDismissed(true) }
+    }
+
+    suspend fun getVaultLockoutRemainingMs(): Long = repo.getVaultLockoutRemainingMs()
+
+    fun ensureVaultLoaded() {
+        viewModelScope.launch {
+            container.vaultStorage.ensureLoaded()
+        }
+    }
+
+    fun onAppBackgrounded() {
+        vaultBackgroundedAtMs = System.currentTimeMillis()
+    }
+
+    fun onAppForegrounded() {
+        if (isPickingVaultFiles || isRequestingPermission) return
+        val bgAt = vaultBackgroundedAtMs
+        if (bgAt > 0L && _isVaultUnlocked.value) {
+            val timeoutMs = vaultAutoLockSeconds.value.coerceAtLeast(0) * 1000L
+            val elapsed = System.currentTimeMillis() - bgAt
+            if (elapsed >= timeoutMs) {
+                _isVaultUnlocked.value = false
+            }
+        }
+        vaultBackgroundedAtMs = 0L
+        // Scrub temporary decrypted documents when returning from external viewers
+        if (lastExternalVaultDocLaunchMs > 0L && (System.currentTimeMillis() - lastExternalVaultDocLaunchMs) > 2500L) {
+            lastExternalVaultDocLaunchMs = 0L
+            viewModelScope.launch(Dispatchers.IO) {
+                container.vaultStorage.cleanTempDecryptedFiles()
+            }
+        }
+    }
+
+    fun markVaultExternalDocLaunched() {
+        lastExternalVaultDocLaunchMs = System.currentTimeMillis()
+    }
+
+    fun playVaultMedia(entry: com.example.vault.VaultEntry, allPlayable: List<com.example.vault.VaultEntry>) {
+        val kind = if (entry.mediaType == com.example.vault.VaultMediaType.VIDEO) MediaKind.VIDEO else MediaKind.AUDIO
+        val queueItems = allPlayable
+            .filter { it.mediaType == entry.mediaType }
+            .map { e ->
+                MediaItemData(
+                    id = ("vault_${e.id}").hashCode().toLong(),
+                    title = e.displayName,
+                    artistOrFolder = "Private Vault",
+                    uri = e.vaultUriString,
+                    kind = kind,
+                    durationMs = e.durationMs,
+                    sizeBytes = e.sizeBytes,
+                    width = e.width,
+                    height = e.height,
+                    mimeType = e.mimeType,
+                    folderName = "Private Vault",
+                    folderPath = "vault",
+                    dateAddedSec = e.addedAtMs / 1000L,
+                )
+            }
+        val idx = queueItems.indexOfFirst { it.uri == entry.vaultUriString }.coerceAtLeast(0)
+        if (queueItems.isNotEmpty()) {
+            playerController.playQueue(
+                items = queueItems,
+                startIndex = idx,
+                openVideoFullscreen = (kind == MediaKind.VIDEO),
+                openAudioSheet = (kind == MediaKind.AUDIO),
+            )
+        }
+    }
+
+    /**
+     * Encrypts and moves/copies a library MediaItemData straight into the encrypted Vault storage.
+     */
+    fun lockMediaIntoEncryptedVault(item: MediaItemData, onResult: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            val uri = runCatching { Uri.parse(item.uri) }.getOrNull()
+            if (uri != null && (uri.scheme == "content" || uri.scheme == "file")) {
+                val type = if (item.kind == MediaKind.VIDEO) {
+                    com.example.vault.VaultMediaType.VIDEO
+                } else {
+                    com.example.vault.VaultMediaType.AUDIO
+                }
+                val (added, res) = container.vaultStorage.importUris(listOf(uri), defaultType = type)
+                if (added.isNotEmpty()) {
+                    repo.lockMedia(item)
+                    onResult("Encrypted & moved to Private Vault")
+                } else {
+                    onResult(
+                        (res as? com.example.vault.VaultOperationResult.Failure)?.message
+                            ?: "Could not encrypt file into Vault",
+                    )
+                }
+            } else {
+                repo.lockMedia(item)
+                onResult("Locked in Private Vault")
+            }
+        }
     }
 
     fun requestAddToPlaylist(item: MediaItemData) {
@@ -1059,6 +1214,22 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setGestureLongPressSpeedEnabled(enabled: Boolean) {
         viewModelScope.launch { repo.setGestureLongPressSpeedEnabled(enabled) }
+    }
+
+    fun setGestureCenterSwipeEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setGestureCenterSwipeEnabled(enabled) }
+    }
+
+    fun setGestureTripleTapEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setGestureTripleTapEnabled(enabled) }
+    }
+
+    fun setGestureTwoFingerSpeedEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setGestureTwoFingerSpeedEnabled(enabled) }
+    }
+
+    fun setGestureTwoFingerMuteEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setGestureTwoFingerMuteEnabled(enabled) }
     }
 
     fun setGestureSensitivity(sensitivity: Float) {
@@ -1274,17 +1445,33 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    private val _cacheBreakdown = MutableStateFlow(VeloPlayApp.CacheBreakdown())
+    val cacheBreakdown: StateFlow<VeloPlayApp.CacheBreakdown> = _cacheBreakdown.asStateFlow()
+
     fun clearThumbnailCache(context: Context, onCleared: (Long) -> Unit = {}) {
         viewModelScope.launch(Dispatchers.IO) {
+            val before = VeloPlayApp.getCacheBreakdown(context).totalBytes
             val freed = VeloPlayApp.clearAllAppCache(context)
-            _thumbnailCacheBytes.value = 0L
-            withContext(Dispatchers.Main) { onCleared(freed) }
+            runCatching { com.example.editor.MediaOutputStore.cleanupTempFiles(context) }
+            val after = VeloPlayApp.getCacheBreakdown(context)
+            _cacheBreakdown.value = after
+            _thumbnailCacheBytes.value = after.totalBytes
+            withContext(Dispatchers.Main) { onCleared(maxOf(freed, (before - after.totalBytes).coerceAtLeast(0L))) }
         }
     }
 
     fun refreshThumbnailCacheSize(context: Context) {
         viewModelScope.launch(Dispatchers.IO) {
-            _thumbnailCacheBytes.value = VeloPlayApp.getThumbnailCacheBytes(context)
+            val breakdown = VeloPlayApp.getCacheBreakdown(context)
+            _cacheBreakdown.value = breakdown
+            _thumbnailCacheBytes.value = breakdown.totalBytes
+        }
+    }
+
+    fun pruneOrphanLibraryEntries(context: Context, onDone: (Int) -> Unit = {}) {
+        viewModelScope.launch {
+            val removed = runCatching { repo.pruneOrphanDatabaseEntries(context) }.getOrDefault(0)
+            onDone(removed)
         }
     }
 

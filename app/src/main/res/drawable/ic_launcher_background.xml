@@ -5,7 +5,7 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Emerald-to-teal diagonal gradient backdrop -->
+    <!-- Smooth emerald-to-teal diagonal gradient backdrop -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -14,34 +14,24 @@
                 android:startX="0"
                 android:startY="0"
                 android:type="linear">
-                <item
-                    android:color="#FF053D2E"
-                    android:offset="0" />
-                <item
-                    android:color="#FF046A57"
-                    android:offset="0.52" />
-                <item
-                    android:color="#FF0D5E69"
-                    android:offset="1" />
+                <item android:color="#FF04392C" android:offset="0" />
+                <item android:color="#FF05725F" android:offset="0.52" />
+                <item android:color="#FF0D6B7C" android:offset="1" />
             </gradient>
         </aapt:attr>
     </path>
-    <!-- Soft luminous top-right glow -->
+    <!-- Subtle luminous top-left sheen -->
     <path
-        android:fillAlpha="0.22"
-        android:pathData="M54,10 C82,10 104,32 104,58 C104,84 82,104 54,104 C26,104 4,84 4,58 C4,32 26,10 54,10 Z">
+        android:fillAlpha="0.26"
+        android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:centerX="36"
-                android:centerY="28"
-                android:gradientRadius="68"
+                android:centerX="30"
+                android:centerY="24"
+                android:gradientRadius="72"
                 android:type="radial">
-                <item
-                    android:color="#FF2DD4BF"
-                    android:offset="0" />
-                <item
-                    android:color="#00046A57"
-                    android:offset="1" />
+                <item android:color="#FF34D399" android:offset="0" />
+                <item android:color="#0005725F" android:offset="1" />
             </gradient>
         </aapt:attr>
     </path>

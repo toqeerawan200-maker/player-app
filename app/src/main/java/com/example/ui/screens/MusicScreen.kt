@@ -142,9 +142,22 @@ fun MusicScreen(
     onRequestVaultAuth: () -> Unit,
     onLockVault: () -> Unit,
     onUnlockMedia: (String) -> Unit,
+    vaultStorage: com.example.vault.VaultStorageManager? = null,
+    vaultIndex: com.example.vault.VaultIndex = com.example.vault.VaultIndex(),
+    vaultProgress: com.example.vault.VaultProgressState = com.example.vault.VaultProgressState(),
+    vaultFirstNoticeDismissed: Boolean = true,
+    onDismissVaultFirstNotice: () -> Unit = {},
+    onOpenVaultPhotoViewer: (List<com.example.vault.VaultEntry>, Int) -> Unit = { _, _ -> },
+    onPlayVaultMedia: (com.example.vault.VaultEntry, List<com.example.vault.VaultEntry>) -> Unit = { _, _ -> },
+    onOpenVaultDocument: (com.example.vault.VaultEntry) -> Unit = {},
+    onExportVaultBackup: () -> Unit = {},
+    onImportVaultBackup: () -> Unit = {},
+    onShowVaultMessage: (String) -> Unit = {},
+    onSetVaultPickingFiles: (Boolean) -> Unit = {},
     onOpenEqualizer: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenVault: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     RecompDiagnostics.record("MusicScreen")
@@ -302,10 +315,6 @@ fun MusicScreen(
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }
-                } else if (selectedTab == MusicTopTab.VAULT && isVaultUnlocked) {
-                    IconButton(onClick = onLockVault) {
-                        Icon(Icons.Rounded.Lock, contentDescription = "Lock vault", tint = MaterialTheme.colorScheme.primary)
-                    }
                 }
                 IconButton(
                     onClick = { showSearch = !showSearch },
@@ -373,6 +382,16 @@ fun MusicScreen(
                                 onOpenSleepTimer()
                             },
                         )
+                        DropdownMenuItem(
+                            text = { Text("Private Vault", fontWeight = FontWeight.Bold, color = theme.colors.onSurface) },
+                            leadingIcon = { Icon(Icons.Rounded.Lock, null) },
+                            colors = menuColors,
+                            onClick = {
+                                showOverflowMenu = false
+                                onOpenVault()
+                            },
+                            modifier = Modifier.testTag("music_open_vault_btn"),
+                        )
                     }
                 }
             },
@@ -413,7 +432,6 @@ fun MusicScreen(
                     selectedPlaylistId = null
                     onSelectTab(tab)
                 },
-                leadingIcons = allTabs.map { if (it == MusicTopTab.VAULT) Icons.Rounded.Lock else null },
                 testTags = allTabs.map { "music_tab_${it.name.lowercase()}" },
             )
         }
@@ -825,90 +843,6 @@ fun MusicScreen(
                                     item = item,
                                     onPlay = { onPlayQueue(favorites, idx) },
                                     onRemove = { onToggleFavorite(item) },
-                                )
-                            }
-                        }
-                    }
-
-                    MusicTopTab.VAULT -> {
-                        if (!isVaultUnlocked) {
-                            item {
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                    shape = RoundedCornerShape(22.dp),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(28.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.Shield,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(48.dp),
-                                        )
-                                        Spacer(Modifier.height(12.dp))
-                                        Text("Private Vault Locked", style = MaterialTheme.typography.headlineSmall)
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            text = if (hasVaultPin) {
-                                                "${lockedMedia.size} protected file${if (lockedMedia.size != 1) "s" else ""}. Unlock with your PIN or Biometrics."
-                                            } else {
-                                                "Create a 4-digit PIN to hide private videos and audio from the main library."
-                                            },
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = TextAlign.Center,
-                                        )
-                                        Spacer(Modifier.height(18.dp))
-                                        Button(
-                                            onClick = onRequestVaultAuth,
-                                            modifier = Modifier
-                                                .height(48.dp)
-                                                .testTag("vault_unlock_btn"),
-                                        ) {
-                                            Icon(Icons.Rounded.LockOpen, null, Modifier.size(18.dp))
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(if (hasVaultPin) "Unlock Vault" else "Set Vault PIN")
-                                        }
-                                    }
-                                }
-                            }
-                        } else if (lockedMedia.isEmpty()) {
-                            item {
-                                EmptyMusicCard(
-                                    icon = { Icon(Icons.Rounded.LockOpen, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(40.dp)) },
-                                    title = "Vault is Empty",
-                                    subtitle = "Use the ⋮ menu on any video or track and choose \"Lock in Private Vault\" to move it here.",
-                                )
-                            }
-                        } else {
-                            item {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.End,
-                                ) {
-                                    OutlinedButton(onClick = onLockVault) {
-                                        Icon(Icons.Rounded.Lock, null, Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Lock Vault")
-                                    }
-                                }
-                            }
-                            itemsIndexed(lockedMedia, key = { _, it -> it.uri }, contentType = { _, _ -> "vault_item" }) { idx, item ->
-                                MusicSavedItemRow(
-                                    item = item,
-                                    removeIcon = Icons.Rounded.LockOpen,
-                                    removeContentDescription = "Unlock from vault",
-                                    onPlay = { onPlayQueue(lockedMedia, idx) },
-                                    onRemove = { onUnlockMedia(item.uri) },
                                 )
                             }
                         }

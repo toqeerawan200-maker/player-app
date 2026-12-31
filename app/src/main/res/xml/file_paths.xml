@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Exposes ONLY temporary decrypted vault document copies while opened in an external viewer -->
+    <cache-path
+        name="vault_temp"
+        path="vault_temp/" />
+</paths>

@@ -64,6 +64,10 @@ fun PlayerGestureLayer(
     doubleTapCenterPlayPauseEnabled: Boolean = true,
     doubleTapSeekEnabled: Boolean = true,
     longPressSpeedEnabled: Boolean = true,
+    centerSwipeEnabled: Boolean = true,
+    tripleTapEnabled: Boolean = true,
+    twoFingerSpeedEnabled: Boolean = true,
+    twoFingerMuteEnabled: Boolean = true,
     gestureSensitivity: Float = 1.0f,
     currentZoomScale: Float = 1.0f,
     onToggleControls: () -> Unit,
@@ -77,6 +81,11 @@ fun PlayerGestureLayer(
     onVolumeHud: (percent: Int, normalized: Float) -> Unit,
     onSeekHud: (previewMs: Long, deltaMs: Long) -> Unit,
     onDoubleTapHud: (isForward: Boolean) -> Unit,
+    onTripleTapSideHud: (isForward: Boolean) -> Unit = {},
+    onTripleTapCenterAspect: () -> Unit = {},
+    onCenterSwipeNextPrev: (isNext: Boolean) -> Unit = {},
+    onTwoFingerSpeedHud: (speed: Float) -> Unit = {},
+    onTwoFingerDoubleTapMute: () -> Unit = {},
     onHoldSpeedHud: (activeSpeed: Float) -> Unit,
     onZoomPanDelta: (zoomRatio: Float, panX: Float, panY: Float) -> Unit = { _, _, _ -> },
     onZoomEnded: () -> Unit = {},
@@ -111,6 +120,10 @@ fun PlayerGestureLayer(
     val centerPpEnabled by rememberUpdatedState(doubleTapCenterPlayPauseEnabled)
     val dtSeekEnabled by rememberUpdatedState(doubleTapSeekEnabled)
     val lpSpeedEnabled by rememberUpdatedState(longPressSpeedEnabled)
+    val csEnabled by rememberUpdatedState(centerSwipeEnabled)
+    val ttEnabled by rememberUpdatedState(tripleTapEnabled)
+    val tfSpeedEnabled by rememberUpdatedState(twoFingerSpeedEnabled)
+    val tfMuteEnabled by rememberUpdatedState(twoFingerMuteEnabled)
     val sensitivity by rememberUpdatedState(gestureSensitivity.coerceIn(0.5f, 2.0f))
     val zoomScaleState by rememberUpdatedState(currentZoomScale)
     val leftExclusionState by rememberUpdatedState(leftEdgeExclusionPx)
@@ -127,6 +140,11 @@ fun PlayerGestureLayer(
     val cbVolumeHud by rememberUpdatedState(onVolumeHud)
     val cbSeekHud by rememberUpdatedState(onSeekHud)
     val cbDoubleTapHud by rememberUpdatedState(onDoubleTapHud)
+    val cbTripleTapSideHud by rememberUpdatedState(onTripleTapSideHud)
+    val cbTripleTapCenterAspect by rememberUpdatedState(onTripleTapCenterAspect)
+    val cbCenterSwipeNextPrev by rememberUpdatedState(onCenterSwipeNextPrev)
+    val cbTwoFingerSpeedHud by rememberUpdatedState(onTwoFingerSpeedHud)
+    val cbTwoFingerDoubleTapMute by rememberUpdatedState(onTwoFingerDoubleTapMute)
     val cbHoldSpeedHud by rememberUpdatedState(onHoldSpeedHud)
     val cbZoomPanDelta by rememberUpdatedState(onZoomPanDelta)
     val cbZoomEnded by rememberUpdatedState(onZoomEnded)
@@ -149,6 +167,8 @@ fun PlayerGestureLayer(
         modifier = modifier.pointerInput(isScreenLocked) {
             var lastTapTimeMs = 0L
             var lastTapX = 0f
+            var consecutiveTapCount = 0
+            var lastMultiTapMs = 0L
             val doubleTapSlopPx = viewConfiguration.touchSlop * 6f
             val touchSlopPx = viewConfiguration.touchSlop.coerceAtLeast(16f)
             val stillnessMaxPx = (touchSlopPx * 0.55f).coerceAtLeast(8f)
@@ -216,10 +236,12 @@ fun PlayerGestureLayer(
                             else InternalGestureMode.UNDECIDED
                         }
                         ady > touchSlopPx && ady > adx * 1.4f -> {
-                            if (startX < safeMidX) {
-                                if (brEnabled) InternalGestureMode.BRIGHTNESS else InternalGestureMode.UNDECIDED
-                            } else {
-                                if (volEnabled) InternalGestureMode.VOLUME else InternalGestureMode.UNDECIDED
+                            val safeW = (widthPx - leftEdge - rightEdge).coerceAtLeast(1f)
+                            val relX = ((startX - leftEdge) / safeW).coerceIn(0f, 1f)
+                            when {
+                                relX in 0.42f..0.58f -> if (csEnabled) InternalGestureMode.CENTER_SWIPE else InternalGestureMode.UNDECIDED
+                                startX < safeMidX -> if (brEnabled) InternalGestureMode.BRIGHTNESS else InternalGestureMode.UNDECIDED
+                                else -> if (volEnabled) InternalGestureMode.VOLUME else InternalGestureMode.UNDECIDED
                             }
                         }
                         else -> InternalGestureMode.UNDECIDED
@@ -232,7 +254,7 @@ fun PlayerGestureLayer(
                             val event = awaitPointerEvent()
                             // Multi-touch enters PINCH_ZOOM cleanly when enabled
                             if (event.changes.count { it.pressed } >= 2) {
-                                if (zoomEnabled) {
+                                if (zoomEnabled || tfSpeedEnabled || tfMuteEnabled) {
                                     mode = InternalGestureMode.PINCH_ZOOM
                                     event.changes.forEach { it.consume() }
                                 }
@@ -259,8 +281,16 @@ fun PlayerGestureLayer(
                         null
                     }
 
-                    // Multi-touch pinch-to-zoom & pan loop
+                    // Multi-touch pinch-to-zoom, pan, two-finger vertical speed swipe, OR 1x/2x two-finger tap
                     if (mode == InternalGestureMode.PINCH_ZOOM) {
+                        val multiDownMs = SystemClock.uptimeMillis()
+                        var totalZoomDelta = 0f
+                        var totalPanDelta = 0f
+                        var accumDx = 0f
+                        var accumDy = 0f
+                        var isSpeedDrag = false
+                        val startSpeed = currentSpeed.coerceIn(0.25f, 4.0f)
+                        var lastEmittedSpeed = startSpeed
                         while (true) {
                             val event = awaitPointerEvent()
                             val pressedCount = event.changes.count { it.pressed }
@@ -268,45 +298,112 @@ fun PlayerGestureLayer(
                             if (pressedCount >= 2) {
                                 val zoom = event.calculateZoom()
                                 val pan = event.calculatePan()
-                                if (abs(zoom - 1f) > 0.004f || abs(pan.x) > 0.5f || abs(pan.y) > 0.5f) {
-                                    cbZoomPanDelta(zoom, pan.x, pan.y)
+                                val safeZ = if (zoom.isFinite()) zoom else 1f
+                                val safePx = if (pan.x.isFinite()) pan.x else 0f
+                                val safePy = if (pan.y.isFinite()) pan.y else 0f
+                                val zDiff = abs(safeZ - 1f)
+                                val pDiff = hypot(safePx, safePy)
+                                totalZoomDelta += zDiff
+                                totalPanDelta += pDiff
+                                accumDx += safePx
+                                accumDy += safePy
+
+                                if (!isSpeedDrag && tfSpeedEnabled && totalZoomDelta < 0.06f &&
+                                    abs(accumDy) > touchSlopPx * 1.4f && abs(accumDy) > abs(accumDx) * 1.7f
+                                ) {
+                                    isSpeedDrag = true
+                                }
+
+                                if (isSpeedDrag) {
+                                    val stepPx = (heightPx * 0.065f).coerceIn(36f, 68f)
+                                    val deltaSteps = (-accumDy / stepPx).takeIf { it.isFinite() }?.roundToInt() ?: 0
+                                    val rawSpeed = (startSpeed + deltaSteps * 0.25f).coerceIn(0.25f, 4.0f)
+                                    val quantized = ((rawSpeed * 4f).roundToInt() / 4f).coerceIn(0.25f, 4.0f)
+                                    if (abs(quantized - lastEmittedSpeed) >= 0.01f) {
+                                        lastEmittedSpeed = quantized
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        cbSetSpeed(quantized)
+                                        cbTwoFingerSpeedHud(quantized)
+                                    }
+                                } else if (zoomEnabled && (zDiff > 0.004f || abs(safePx) > 0.5f || abs(safePy) > 0.5f)) {
+                                    cbZoomPanDelta(safeZ, safePx, safePy)
                                 }
                                 event.changes.forEach { it.consume() }
                             } else {
                                 event.changes.forEach { it.consume() }
                             }
                         }
-                        cbZoomEnded()
+                        val nowMulti = SystemClock.uptimeMillis()
+                        val elapsedMultiMs = nowMulti - multiDownMs
+                        if (elapsedMultiMs <= 260L && totalZoomDelta < 0.06f && totalPanDelta < touchSlopPx * 1.5f) {
+                            val isTwoFingerDouble = tfMuteEnabled && (nowMulti - lastMultiTapMs) <= (doubleTapTimeoutMs + 160L)
+                            if (isTwoFingerDouble) {
+                                lastMultiTapMs = 0L
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                cbTwoFingerDoubleTapMute()
+                            } else {
+                                lastMultiTapMs = nowMulti
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                cbDoubleTapPlayPause()
+                            }
+                        } else if (!isSpeedDrag) {
+                            cbZoomEnded()
+                        } else {
+                            cbEnded()
+                        }
                         return@awaitEachGesture
                     }
 
-                    // Single tap or double tap (Left seek / Center play-pause / Right seek)
+                    // Single tap, double tap, or triple tap (Left/Right: seek 1x / 3x; Center: play-pause / cycle aspect)
                     if (eventBeforeTimeout != null && !eventBeforeTimeout.pressed && mode == InternalGestureMode.UNDECIDED) {
-                        // Ignore ambiguous/diagonal drags that exceeded touch slop without locking
                         if (maxDriftPx > touchSlopPx) {
                             return@awaitEachGesture
                         }
                         val now = SystemClock.uptimeMillis()
-                        val isDoubleTap = (now - lastTapTimeMs) <= doubleTapTimeoutMs &&
+                        val withinChain = (now - lastTapTimeMs) <= doubleTapTimeoutMs &&
                             abs(startX - lastTapX) <= doubleTapSlopPx
-                        if (isDoubleTap && (now - downTime) <= holdPressDelayMs) {
-                            lastTapTimeMs = 0L
-                            val safeWidth = (widthPx - leftEdge - rightEdge).coerceAtLeast(1f)
-                            val relX = ((startX - leftEdge) / safeWidth).coerceIn(0f, 1f)
-                            if (centerPpEnabled && relX in 0.35f..0.65f) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                cbDoubleTapPlayPause()
-                            } else if (dtSeekEnabled) {
-                                val stepMs = currentDoubleTapSec * 1000L
-                                val isFwd = relX >= 0.5f
-                                cbSeekBy(if (isFwd) stepMs else -stepMs)
-                                cbDoubleTapHud(isFwd)
-                            } else {
-                                cbToggleControls()
-                            }
-                        } else {
+                        if ((now - downTime) <= holdPressDelayMs) {
+                            consecutiveTapCount = if (withinChain) (consecutiveTapCount + 1).coerceAtMost(3) else 1
                             lastTapTimeMs = now
                             lastTapX = startX
+                            val safeWidth = (widthPx - leftEdge - rightEdge).coerceAtLeast(1f)
+                            val relX = ((startX - leftEdge) / safeWidth).coerceIn(0f, 1f)
+                            val isCenter = relX in 0.35f..0.65f
+                            val isFwd = relX >= 0.5f
+
+                            when (consecutiveTapCount) {
+                                1 -> cbToggleControls()
+                                2 -> {
+                                    if (centerPpEnabled && isCenter) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        cbDoubleTapPlayPause()
+                                    } else if (dtSeekEnabled) {
+                                        val stepMs = currentDoubleTapSec * 1000L
+                                        cbSeekBy(if (isFwd) stepMs else -stepMs)
+                                        cbDoubleTapHud(isFwd)
+                                    } else {
+                                        cbToggleControls()
+                                    }
+                                }
+                                3 -> {
+                                    lastTapTimeMs = 0L
+                                    consecutiveTapCount = 0
+                                    if (ttEnabled) {
+                                        if (isCenter) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            cbTripleTapCenterAspect()
+                                        } else {
+                                            val extraMs = currentDoubleTapSec * 2000L
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            cbSeekBy(if (isFwd) extraMs else -extraMs)
+                                            cbTripleTapSideHud(isFwd)
+                                        }
+                                    } else {
+                                        cbToggleControls()
+                                    }
+                                }
+                            }
+                        } else {
                             cbToggleControls()
                         }
                         return@awaitEachGesture
@@ -390,10 +487,10 @@ fun PlayerGestureLayer(
                                     }
                                     continue
                                 }
-                                val offsetX = change.position.x - holdStartX
+                                val offsetX = if (change.position.x.isFinite()) change.position.x - holdStartX else 0f
                                 val stepWidth = (widthPx * 0.065f).coerceIn(32f, 58f)
                                 val baseIndex = HoldSpeedSteps.indexOfFirst { abs(it - currentLongPressSpeed) < 0.08f }.coerceAtLeast(1)
-                                val deltaSteps = (offsetX / stepWidth).toInt()
+                                val deltaSteps = (offsetX / stepWidth).takeIf { it.isFinite() }?.toInt() ?: 0
                                 val targetIndex = (baseIndex + deltaSteps).coerceIn(0, HoldSpeedSteps.lastIndex)
                                 if (targetIndex != lastStepIndex) {
                                     lastStepIndex = targetIndex
@@ -404,21 +501,31 @@ fun PlayerGestureLayer(
                                 }
                             }
                             InternalGestureMode.BRIGHTNESS -> {
-                                val brDelta = (-delta.y / (heightPx * 0.72f)) * sensitivity
-                                lastBrightness = (lastBrightness + brDelta).coerceIn(0.02f, 1.0f)
+                                val prevBr = lastBrightness
+                                val safeDenom = (heightPx * 0.72f).coerceAtLeast(1f)
+                                val dy = if (delta.y.isFinite()) delta.y else 0f
+                                val brDelta = (-dy / safeDenom) * sensitivity
+                                lastBrightness = (lastBrightness + (if (brDelta.isFinite()) brDelta else 0f)).coerceIn(0.02f, 1.0f)
+                                if ((lastBrightness <= 0.021f && prevBr > 0.021f) || (lastBrightness >= 0.999f && prevBr < 0.999f)) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
                                 applyWindowBrightness(activity, lastBrightness)
                                 cbBrightnessHud(lastBrightness)
                             }
                             InternalGestureMode.VOLUME -> {
+                                val prevVolPct = lastCombinedVol.takeIf { it.isFinite() }?.roundToInt()?.coerceIn(0, 300) ?: 100
                                 // Smooth scaling: slightly finer precision below 100% and snappy boost above 100%
                                 val scaleFactor = if (lastCombinedVol < 100f) 240f else 310f
-                                val volDelta = (-delta.y / (heightPx * 0.70f)) * scaleFactor * sensitivity
-                                lastCombinedVol = (lastCombinedVol + volDelta).coerceIn(0f, 300f)
-                                val pct = lastCombinedVol.roundToInt()
+                                val safeDenom = (heightPx * 0.70f).coerceAtLeast(1f)
+                                val dy = if (delta.y.isFinite()) delta.y else 0f
+                                val volDelta = (-dy / safeDenom) * scaleFactor * sensitivity
+                                lastCombinedVol = (lastCombinedVol + (if (volDelta.isFinite()) volDelta else 0f)).coerceIn(0f, 300f)
+                                val pct = lastCombinedVol.takeIf { it.isFinite() }?.roundToInt()?.coerceIn(0, 300) ?: 100
 
-                                // Tactile haptic detent at 100% (entering turbo boost) and 200%
+                                // Tactile haptic tick at 0%, 100%, 200%, and 300%
                                 val bucket = pct / 100
-                                if (bucket != lastDetentBucket && (bucket == 1 || bucket == 2)) {
+                                val hitEdge = (pct == 0 && prevVolPct > 0) || (pct == 300 && prevVolPct < 300)
+                                if (hitEdge || (bucket != lastDetentBucket && (bucket == 1 || bucket == 2))) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                                 lastDetentBucket = bucket
@@ -434,14 +541,19 @@ fun PlayerGestureLayer(
                                 cbVolumeHud(pct, (pct / 300f).coerceIn(0f, 1f))
                             }
                             InternalGestureMode.SEEK -> {
-                                val msDelta = (delta.x / widthPx * 120_000f * sensitivity).toLong()
+                                val safeW = widthPx.coerceAtLeast(1f)
+                                val dx = if (delta.x.isFinite()) delta.x else 0f
+                                val msDelta = (dx / safeW * 120_000f * sensitivity).takeIf { it.isFinite() }?.toLong() ?: 0L
                                 seekDeltaMs += msDelta
                                 val dur = currentDuration.coerceAtLeast(1L)
                                 seekPreviewMs = (startSeekPos + seekDeltaMs).coerceIn(0L, dur)
                                 cbSeekHud(seekPreviewMs, seekDeltaMs)
                             }
                             InternalGestureMode.PAN -> {
-                                cbZoomPanDelta(1f, delta.x, delta.y)
+                                cbZoomPanDelta(1f, if (delta.x.isFinite()) delta.x else 0f, if (delta.y.isFinite()) delta.y else 0f)
+                            }
+                            InternalGestureMode.CENTER_SWIPE -> {
+                                lastDy = totalDy
                             }
                             InternalGestureMode.PINCH_ZOOM, InternalGestureMode.UNDECIDED -> Unit
                         }
@@ -451,13 +563,20 @@ fun PlayerGestureLayer(
                     when (mode) {
                         InternalGestureMode.BRIGHTNESS -> cbBrightnessCommit(lastBrightness)
                         InternalGestureMode.VOLUME -> {
-                            val finalPct = lastCombinedVol.roundToInt()
+                            val finalPct = lastCombinedVol.takeIf { it.isFinite() }?.roundToInt()?.coerceIn(0, 300) ?: 100
                             ioScope.launch(Dispatchers.IO) {
                                 applySystemVolumeSafe(audioManager, safeMaxVol, finalPct)
                             }
                             cbBoost(if (finalPct > 100) finalPct else 100)
                         }
                         InternalGestureMode.SEEK -> cbSeekTo(seekPreviewMs)
+                        InternalGestureMode.CENTER_SWIPE -> {
+                            val threshold = (heightPx * 0.10f).coerceIn(56f, 140f)
+                            if (abs(lastDy) >= threshold && lastDy.isFinite()) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                cbCenterSwipeNextPrev(lastDy < 0f)
+                            }
+                        }
                         else -> Unit
                     }
                 } finally {
@@ -480,6 +599,7 @@ private enum class InternalGestureMode {
     BRIGHTNESS,
     VOLUME,
     SEEK,
+    CENTER_SWIPE,
     PINCH_ZOOM,
     PAN,
 }
@@ -525,10 +645,12 @@ private fun applySystemVolumeSafe(
     runCatching {
         val clamped = pct.coerceIn(0, 300)
         if (clamped <= 100) {
-            val sysTarget = ((clamped / 100f) * maxVolume).roundToInt().coerceIn(0, maxVolume)
+            val safeMax = maxVolume.coerceAtLeast(1)
+            val raw = (clamped / 100f) * safeMax
+            val sysTarget = if (raw.isFinite()) raw.roundToInt().coerceIn(0, safeMax) else 0
             mgr.setStreamVolume(AudioManager.STREAM_MUSIC, sysTarget, 0)
         } else {
-            mgr.setStreamVolume(AudioManager.STREAM_MUSIC, maxVolume, 0)
+            mgr.setStreamVolume(AudioManager.STREAM_MUSIC, maxVolume.coerceAtLeast(1), 0)
         }
     }
 }

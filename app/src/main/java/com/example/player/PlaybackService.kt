@@ -164,7 +164,15 @@ class PlaybackService : MediaSessionService() {
             )
             .build()
 
+        val baseDataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(this)
+        val vaultRoutingFactory = com.example.vault.VaultDataSource.Factory(
+            vaultStorage = app.container.vaultStorage,
+            fallbackFactory = baseDataSourceFactory,
+        )
+        val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(vaultRoutingFactory)
+
         val exo = ExoPlayer.Builder(this, primaryRenderersFactory)
+            .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, !focusManager.playWithOtherApps)
             .setHandleAudioBecomingNoisy(true)
@@ -232,6 +240,11 @@ class PlaybackService : MediaSessionService() {
                 runCatching { savedItems.add(old.getMediaItemAt(i)) }
             }
 
+            // Release the previous player completely BEFORE allocating the new codec instance
+            player = null
+            runCatching { old.stop() }
+            runCatching { old.release() }
+
             val fresh = buildPrimaryPlayer(app, mode)
             fresh.playbackParameters = savedParams
             fresh.shuffleModeEnabled = savedShuffle
@@ -246,9 +259,8 @@ class PlaybackService : MediaSessionService() {
             player = fresh
             runCatching { mediaSession?.setPlayer(fresh) }
             runCatching { app.container.playerController.bindLocalPlayer(fresh, crossfadePlayer) }
-            runCatching { old.release() }
         }.onFailure {
-            Log.e(TAG, "Decoder mode switch failed; keeping active player", it)
+            Log.e(TAG, "Decoder mode switch failed", it)
         }
     }
 

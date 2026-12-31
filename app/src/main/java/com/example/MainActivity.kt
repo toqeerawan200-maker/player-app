@@ -46,10 +46,12 @@ class MainActivity : FragmentActivity() {
             val prefs by viewModel.playbackPreferences.collectAsStateWithLifecycle()
             val activeThemeId = runCatching {
                 com.example.ui.theme.AppThemeId.valueOf(prefs.appThemeId)
-            }.getOrDefault(com.example.ui.theme.AppThemeId.MADINAH_EMERALD)
+            }.getOrDefault(com.example.ui.theme.AppThemeId.OTTOMAN_ROYAL)
             androidx.compose.runtime.LaunchedEffect(prefs.appLanguage) {
                 com.example.player.LocaleHelper.applySystemLocaleIfSupported(applicationContext, prefs.appLanguage)
             }
+            // FLAG_SECURE is strictly scoped to the visible Private Vault screen (never global).
+
             VeloPlayTheme(
                 appThemeId = activeThemeId,
                 followSystemLightDark = prefs.themeFollowSystemLightDark,
@@ -64,6 +66,22 @@ class MainActivity : FragmentActivity() {
                 )
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        runCatching { viewModel.onAppForegrounded() }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        runCatching { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        runCatching { viewModel.onAppBackgrounded() }
+    }
+
+    override fun onDestroy() {
+        runCatching { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

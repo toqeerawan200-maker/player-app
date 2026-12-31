@@ -22,6 +22,15 @@
 }
 -keep class com.example.ui.theme.IslamicOccasionAdvisor { *; }
 
+# Encrypted Private Vault & Keystore Crypto
+-keep class com.example.vault.** { *; }
+-keepclassmembers enum com.example.vault.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+-dontwarn javax.crypto.**
+-dontwarn java.security.**
+
 # Room Database
 -keep class * extends androidx.room.RoomDatabase { *; }
 -keep @androidx.room.Entity class * { *; }

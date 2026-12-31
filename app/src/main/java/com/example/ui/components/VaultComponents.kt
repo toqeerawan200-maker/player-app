@@ -114,6 +114,8 @@ fun VaultPinDialog(
     onVerifyPin: suspend (String) -> Boolean,
     onBiometricUnlocked: () -> Unit,
     onDismiss: () -> Unit,
+    getLockoutRemainingMs: suspend () -> Long = { 0L },
+    titleOverride: String? = null,
 ) {
     val context = LocalContext.current
     val activity = remember(context) { findFragmentActivity(context) }
@@ -123,9 +125,16 @@ fun VaultPinDialog(
     var pin by remember { mutableStateOf("") }
     var firstPin by remember { mutableStateOf<String?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var lockoutRemainingSec by remember { mutableStateOf(0) }
 
     LaunchedEffect(Unit) {
-        if (biometricsAvailable && activity != null) {
+        if (!isSettingUp) {
+            val ms = getLockoutRemainingMs()
+            if (ms > 0L) {
+                lockoutRemainingSec = ((ms + 999L) / 1000L).toInt()
+            }
+        }
+        if (biometricsAvailable && activity != null && lockoutRemainingSec == 0) {
             launchBiometricPrompt(
                 activity = activity,
                 onSuccess = onBiometricUnlocked,
@@ -134,7 +143,15 @@ fun VaultPinDialog(
         }
     }
 
+    LaunchedEffect(lockoutRemainingSec) {
+        if (lockoutRemainingSec > 0) {
+            kotlinx.coroutines.delay(1000L)
+            lockoutRemainingSec = (lockoutRemainingSec - 1).coerceAtLeast(0)
+        }
+    }
+
     fun submitDigit(digit: String) {
+        if (lockoutRemainingSec > 0) return
         if (pin.length >= 4) return
         errorMsg = null
         pin += digit
@@ -160,7 +177,13 @@ fun VaultPinDialog(
                     if (ok) {
                         onDismiss()
                     } else {
-                        errorMsg = "Incorrect PIN"
+                        val ms = getLockoutRemainingMs()
+                        if (ms > 0L) {
+                            lockoutRemainingSec = ((ms + 999L) / 1000L).toInt()
+                            errorMsg = "Too many wrong attempts. Try again in ${lockoutRemainingSec}s."
+                        } else {
+                            errorMsg = "Incorrect PIN"
+                        }
                         pin = ""
                     }
                 }
@@ -173,11 +196,12 @@ fun VaultPinDialog(
         icon = { Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.primary) },
         title = {
             Text(
-                text = when {
+                text = titleOverride ?: when {
                     isSettingUp && firstPin == null -> "Create Vault PIN"
                     isSettingUp -> "Confirm Vault PIN"
                     else -> "Unlock Private Vault"
                 },
+                fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
             )
         },
@@ -207,9 +231,24 @@ fun VaultPinDialog(
                         )
                     }
                 }
-                errorMsg?.let { err ->
+                if (lockoutRemainingSec > 0) {
                     Spacer(Modifier.height(10.dp))
-                    Text(err, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                    Text(
+                        text = "Locked for ${lockoutRemainingSec}s after too many wrong attempts",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                    )
+                } else errorMsg?.let { err ->
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                    )
                 }
                 Spacer(Modifier.height(18.dp))
                 val rows = listOf(

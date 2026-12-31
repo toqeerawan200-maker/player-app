@@ -297,6 +297,25 @@ interface LibraryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertFolderPref(entity: FolderPrefEntity)
+
+    // Orphan cleanup helpers
+    @Query("SELECT uri FROM favorites")
+    suspend fun getAllFavoriteUris(): List<String>
+
+    @Query("DELETE FROM favorites WHERE uri IN (:uris)")
+    suspend fun deleteFavoritesByUris(uris: List<String>)
+
+    @Query("SELECT uri FROM playback_progress")
+    suspend fun getAllProgressUris(): List<String>
+
+    @Query("DELETE FROM playback_progress WHERE uri IN (:uris)")
+    suspend fun deleteProgressByUris(uris: List<String>)
+
+    @Query("SELECT DISTINCT uri FROM playlist_items")
+    suspend fun getAllPlaylistItemUris(): List<String>
+
+    @Query("DELETE FROM playlist_items WHERE uri IN (:uris)")
+    suspend fun deletePlaylistItemsByUris(uris: List<String>)
 }
 
 @Database(

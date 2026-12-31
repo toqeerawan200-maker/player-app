@@ -101,6 +101,10 @@ class LibraryRepository(
     val playbackPreferences: Flow<PlaybackPreferences> = settings.playbackPreferences
     val hasVaultPin: Flow<Boolean> = settings.hasVaultPin
     val vaultBiometricEnabled: Flow<Boolean> = settings.vaultBiometricEnabled
+    val vaultFlagSecureEnabled: Flow<Boolean> = settings.vaultFlagSecureEnabled
+    val vaultAutoLockSeconds: Flow<Int> = settings.vaultAutoLockSeconds
+    val vaultFirstNoticeDismissed: Flow<Boolean> = settings.vaultFirstNoticeDismissed
+    val vaultLockoutUntilMs: Flow<Long> = settings.vaultLockoutUntilMs
     val equalizerState: Flow<EqualizerUiState> = settings.equalizerState
     val customEqPresets: Flow<List<com.example.data.model.CustomEqPreset>> = settings.customEqPresets
     val perMediaEqMemory: Flow<Map<String, String>> = settings.perMediaEqMemory
@@ -260,17 +264,26 @@ class LibraryRepository(
     suspend fun setGestureDoubleTapCenterPlayPause(enabled: Boolean) = settings.setGestureDoubleTapCenterPlayPause(enabled)
     suspend fun setGestureDoubleTapSeekEnabled(enabled: Boolean) = settings.setGestureDoubleTapSeekEnabled(enabled)
     suspend fun setGestureLongPressSpeedEnabled(enabled: Boolean) = settings.setGestureLongPressSpeedEnabled(enabled)
+    suspend fun setGestureCenterSwipeEnabled(enabled: Boolean) = settings.setGestureCenterSwipeEnabled(enabled)
+    suspend fun setGestureTripleTapEnabled(enabled: Boolean) = settings.setGestureTripleTapEnabled(enabled)
+    suspend fun setGestureTwoFingerSpeedEnabled(enabled: Boolean) = settings.setGestureTwoFingerSpeedEnabled(enabled)
+    suspend fun setGestureTwoFingerMuteEnabled(enabled: Boolean) = settings.setGestureTwoFingerMuteEnabled(enabled)
     suspend fun setGestureSensitivity(sensitivity: Float) = settings.setGestureSensitivity(sensitivity)
     suspend fun setRememberBrightness(enabled: Boolean) = settings.setRememberBrightness(enabled)
     suspend fun setSavedBrightness(brightness: Float) = settings.setSavedBrightness(brightness)
     suspend fun setAppThemeId(themeId: String) = settings.setAppThemeId(themeId)
+    suspend fun migrateLegacyGreenDefaultIfNeeded() = settings.migrateLegacyGreenDefaultIfNeeded()
     suspend fun setThemeFollowSystemLightDark(follow: Boolean) = settings.setThemeFollowSystemLightDark(follow)
     suspend fun setAutoIslamicThemeEnabled(enabled: Boolean) = settings.setAutoIslamicThemeEnabled(enabled)
     suspend fun setDismissedIslamicSuggestionKey(key: String) = settings.setDismissedIslamicSuggestionKey(key)
     suspend fun setAppLogoOption(option: AppLogoOption) = settings.setAppLogoOption(option)
     suspend fun setVaultBiometricEnabled(enabled: Boolean) = settings.setVaultBiometricEnabled(enabled)
+    suspend fun setVaultFlagSecureEnabled(enabled: Boolean) = settings.setVaultFlagSecureEnabled(enabled)
+    suspend fun setVaultAutoLockSeconds(seconds: Int) = settings.setVaultAutoLockSeconds(seconds)
+    suspend fun setVaultFirstNoticeDismissed(dismissed: Boolean) = settings.setVaultFirstNoticeDismissed(dismissed)
     suspend fun setVaultPin(pin: String) = settings.setVaultPin(pin)
     suspend fun verifyVaultPin(pin: String): Boolean = settings.verifyVaultPin(pin)
+    suspend fun getVaultLockoutRemainingMs(): Long = settings.getVaultLockoutRemainingMs()
     suspend fun clearVaultPin() = settings.clearVaultPin()
     suspend fun saveEqualizer(state: EqualizerUiState) = settings.saveEqualizer(state)
     suspend fun saveCustomEqPresets(presets: List<com.example.data.model.CustomEqPreset>) = settings.saveCustomEqPresets(presets)
@@ -369,6 +382,41 @@ class LibraryRepository(
             ),
         )
     }
+
+    /**
+     * Safely removes orphaned local media entries from favorites, progress, and playlists
+     * whose files no longer exist on disk. Streams (http/https) and vault:// entries are preserved.
+     */
+    suspend fun pruneOrphanDatabaseEntries(context: android.content.Context): Int =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            fun uriExists(uriStr: String): Boolean {
+                val lower = uriStr.lowercase()
+                if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("vault://")) {
+                    return true
+                }
+                val uri = runCatching { android.net.Uri.parse(uriStr) }.getOrNull() ?: return false
+                return when (uri.scheme) {
+                    "file" -> uri.path?.let { java.io.File(it).exists() } == true
+                    "content" -> runCatching {
+                        context.contentResolver.query(
+                            uri,
+                            arrayOf(android.provider.MediaStore.MediaColumns._ID),
+                            null,
+                            null,
+                            null,
+                        )?.use { it.moveToFirst() } == true
+                    }.getOrDefault(true) // keep on transient SecurityException
+                    else -> true
+                }
+            }
+            val deadFavs = dao.getAllFavoriteUris().distinct().filterNot(::uriExists)
+            val deadProg = dao.getAllProgressUris().distinct().filterNot(::uriExists)
+            val deadPl = dao.getAllPlaylistItemUris().distinct().filterNot(::uriExists)
+            deadFavs.chunked(200).forEach { dao.deleteFavoritesByUris(it) }
+            deadProg.chunked(200).forEach { dao.deleteProgressByUris(it) }
+            deadPl.chunked(200).forEach { dao.deletePlaylistItemsByUris(it) }
+            deadFavs.size + deadProg.size + deadPl.size
+        }
 
     private fun FavoriteEntity.toMediaItem(): MediaItemData {
         val mediaKind = runCatching { MediaKind.valueOf(kind) }.getOrDefault(MediaKind.AUDIO)

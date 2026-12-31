@@ -228,42 +228,50 @@ fun VideoEditorScreen(
         frames = VideoEditorEngine.loadVideoPreviewFrames(context, primaryUri, durationMs, count = 10)
     }
 
-    // Dedicated preview ExoPlayer scoped to this screen only
+    // Dedicated preview ExoPlayer scoped to this screen only (crash-safe)
     val previewPlayer = remember(primary.uri) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(primaryUri))
-            repeatMode = Player.REPEAT_MODE_ONE
-            prepare()
-            playWhenReady = false
-        }
+        runCatching {
+            ExoPlayer.Builder(context).build().apply {
+                setMediaItem(MediaItem.fromUri(primaryUri))
+                repeatMode = Player.REPEAT_MODE_ONE
+                prepare()
+                playWhenReady = false
+            }
+        }.getOrNull()
     }
 
     DisposableEffect(previewPlayer) {
+        val p = previewPlayer ?: return@DisposableEffect onDispose {}
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
             }
         }
-        previewPlayer.addListener(listener)
+        p.addListener(listener)
         onDispose {
-            previewPlayer.removeListener(listener)
-            runCatching { previewPlayer.release() }
+            runCatching { p.removeListener(listener) }
+            runCatching { p.release() }
         }
     }
 
     // Live apply speed / volume / mute to preview player
-    LaunchedEffect(speed, volumePercent, muteAudio) {
-        previewPlayer.playbackParameters = PlaybackParameters(speed.coerceIn(0.25f, 4f))
-        previewPlayer.volume = if (muteAudio) 0f else (volumePercent / 100f).coerceIn(0f, 1f)
+    LaunchedEffect(previewPlayer, speed, volumePercent, muteAudio) {
+        val p = previewPlayer ?: return@LaunchedEffect
+        val safeSpeed = if (speed.isFinite()) speed.coerceIn(0.25f, 4f) else 1f
+        runCatching {
+            p.playbackParameters = PlaybackParameters(safeSpeed)
+            p.volume = if (muteAudio) 0f else (volumePercent / 100f).coerceIn(0f, 1f)
+        }
     }
 
     // Lightweight position poll only while playing inside editor
-    LaunchedEffect(isPlaying, trimStartMs, trimEndMs) {
+    LaunchedEffect(previewPlayer, isPlaying, trimStartMs, trimEndMs) {
+        val p = previewPlayer ?: return@LaunchedEffect
         while (isActive && isPlaying) {
-            val pos = previewPlayer.currentPosition.coerceAtLeast(0L)
+            val pos = p.currentPosition.coerceAtLeast(0L)
             currentPosMs = pos
             if (trimEndMs > trimStartMs + 300L && pos >= trimEndMs) {
-                previewPlayer.seekTo(trimStartMs)
+                p.seekTo(trimStartMs)
                 currentPosMs = trimStartMs
             }
             delay(180L)
@@ -443,13 +451,14 @@ fun VideoEditorScreen(
                     .align(Alignment.Center)
                     .size(56.dp)
                     .clickable {
-                        if (previewPlayer.isPlaying) {
-                            previewPlayer.pause()
+                        val p = previewPlayer ?: return@clickable
+                        if (p.isPlaying) {
+                            p.pause()
                         } else {
-                            if (previewPlayer.currentPosition >= trimEndMs - 100L || previewPlayer.currentPosition < trimStartMs) {
-                                previewPlayer.seekTo(trimStartMs)
+                            if (p.currentPosition >= trimEndMs - 100L || p.currentPosition < trimStartMs) {
+                                p.seekTo(trimStartMs)
                             }
-                            previewPlayer.play()
+                            p.play()
                         }
                     }
                     .testTag("video_editor_play_btn"),
@@ -491,7 +500,7 @@ fun VideoEditorScreen(
             currentPosMs = currentPosMs,
             onTrimStartChange = { newStart ->
                 trimStartMs = newStart.coerceIn(0L, (trimEndMs - 300L).coerceAtLeast(0L))
-                previewPlayer.seekTo(trimStartMs)
+                previewPlayer?.seekTo(trimStartMs)
                 currentPosMs = trimStartMs
             },
             onTrimEndChange = { newEnd ->
@@ -499,7 +508,7 @@ fun VideoEditorScreen(
             },
             onSeek = { pos ->
                 currentPosMs = pos.coerceIn(0L, durationMs)
-                previewPlayer.seekTo(currentPosMs)
+                previewPlayer?.seekTo(currentPosMs)
             },
         )
 
@@ -945,9 +954,9 @@ private fun VideoTrimTimeline(
     onSeek: (Long) -> Unit,
 ) {
     val safeDur = durationMs.coerceAtLeast(1000L)
-    val startFrac = (trimStartMs.toFloat() / safeDur).coerceIn(0f, 1f)
-    val endFrac = (trimEndMs.toFloat() / safeDur).coerceIn(startFrac, 1f)
-    val playFrac = (currentPosMs.toFloat() / safeDur).coerceIn(0f, 1f)
+    val startFrac = com.example.ui.util.safeFraction(trimStartMs.coerceIn(0L, safeDur), safeDur)
+    val endFrac = com.example.ui.util.safeFraction(trimEndMs.coerceIn(0L, safeDur), safeDur).coerceIn(startFrac, 1f)
+    val playFrac = com.example.ui.util.safeFraction(currentPosMs.coerceIn(0L, safeDur), safeDur)
     val density = LocalDensity.current
 
     BoxWithConstraints(
@@ -958,8 +967,11 @@ private fun VideoTrimTimeline(
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
     ) {
-        val totalPx = with(density) { maxWidth.toPx().coerceAtLeast(1f) }
+        val totalPx = with(density) { maxWidth.toPx() }.takeIf { it.isFinite() }?.coerceAtLeast(1f) ?: 1f
         val handleW = 14.dp
+        val handleWPx = with(density) { handleW.toPx() }.takeIf { it.isFinite() }?.coerceAtLeast(1f) ?: 14f
+        val halfHandlePx = handleWPx * 0.5f
+        val maxOffsetPx = (totalPx - handleWPx).coerceAtLeast(0f).roundToInt()
 
         // Cached thumbnail frames row
         Row(
@@ -968,8 +980,8 @@ private fun VideoTrimTimeline(
                 .pointerInput(safeDur, totalPx) {
                     detectHorizontalDragGestures { change, _ ->
                         change.consume()
-                        val frac = (change.position.x / totalPx).coerceIn(0f, 1f)
-                        onSeek((frac * safeDur).toLong())
+                        val frac = com.example.ui.util.safeFraction(change.position.x, totalPx)
+                        onSeek((frac.toDouble() * safeDur.toDouble()).toLong().coerceIn(0L, safeDur))
                     }
                 },
         ) {
@@ -979,7 +991,7 @@ private fun VideoTrimTimeline(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "Loading timeline frames…",
+                        text = if (durationMs <= 0L) "No video duration" else "Loading timeline frames…",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -999,24 +1011,32 @@ private fun VideoTrimTimeline(
         }
 
         // Dimmed outside regions
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .fillMaxWidth(startFrac)
-                .background(Color.Black.copy(alpha = 0.62f)),
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .fillMaxWidth((1f - endFrac).coerceIn(0f, 1f))
-                .align(Alignment.CenterEnd)
-                .background(Color.Black.copy(alpha = 0.62f)),
-        )
+        if (startFrac > 0.001f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(startFrac.coerceIn(0f, 1f))
+                    .background(Color.Black.copy(alpha = 0.62f)),
+            )
+        }
+        val rightDim = (1f - endFrac).coerceIn(0f, 1f)
+        if (rightDim > 0.001f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(rightDim)
+                    .align(Alignment.CenterEnd)
+                    .background(Color.Black.copy(alpha = 0.62f)),
+            )
+        }
 
         // Selected border frame
         Box(
             modifier = Modifier
-                .offset { IntOffset((startFrac * totalPx).roundToInt(), 0) }
+                .offset {
+                    val x = (startFrac * totalPx).takeIf { it.isFinite() }?.roundToInt() ?: 0
+                    IntOffset(x.coerceIn(0, totalPx.roundToInt()), 0)
+                }
                 .fillMaxHeight()
                 .width(maxWidth * (endFrac - startFrac).coerceIn(0.02f, 1f))
                 .border(2.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp)),
@@ -1025,7 +1045,10 @@ private fun VideoTrimTimeline(
         // Playhead line
         Box(
             modifier = Modifier
-                .offset { IntOffset((playFrac * totalPx).roundToInt().coerceIn(0, (totalPx - 3f).roundToInt()), 0) }
+                .offset {
+                    val x = (playFrac * totalPx).takeIf { it.isFinite() }?.roundToInt() ?: 0
+                    IntOffset(x.coerceIn(0, (totalPx - 3f).coerceAtLeast(0f).roundToInt()), 0)
+                }
                 .fillMaxHeight()
                 .width(2.5.dp)
                 .background(Color.White),
@@ -1034,7 +1057,10 @@ private fun VideoTrimTimeline(
         // Left trim handle
         Box(
             modifier = Modifier
-                .offset { IntOffset(((startFrac * totalPx) - with(density) { (handleW / 2).toPx() }).roundToInt().coerceIn(0, totalPx.roundToInt()), 0) }
+                .offset {
+                    val x = ((startFrac * totalPx) - halfHandlePx).takeIf { it.isFinite() }?.roundToInt() ?: 0
+                    IntOffset(x.coerceIn(0, maxOffsetPx), 0)
+                }
                 .fillMaxHeight()
                 .width(handleW)
                 .clip(RoundedCornerShape(4.dp))
@@ -1042,7 +1068,8 @@ private fun VideoTrimTimeline(
                 .pointerInput(safeDur, totalPx, trimStartMs) {
                     detectHorizontalDragGestures { change, dragAmount ->
                         change.consume()
-                        val deltaMs = ((dragAmount / totalPx) * safeDur).toLong()
+                        val safeDrag = if (dragAmount.isFinite()) dragAmount else 0f
+                        val deltaMs = ((safeDrag / totalPx) * safeDur).takeIf { it.isFinite() }?.toLong() ?: 0L
                         onTrimStartChange(trimStartMs + deltaMs)
                     }
                 },
@@ -1054,7 +1081,10 @@ private fun VideoTrimTimeline(
         // Right trim handle
         Box(
             modifier = Modifier
-                .offset { IntOffset(((endFrac * totalPx) - with(density) { (handleW / 2).toPx() }).roundToInt().coerceIn(0, (totalPx - with(density) { handleW.toPx() }).roundToInt()), 0) }
+                .offset {
+                    val x = ((endFrac * totalPx) - halfHandlePx).takeIf { it.isFinite() }?.roundToInt() ?: maxOffsetPx
+                    IntOffset(x.coerceIn(0, maxOffsetPx), 0)
+                }
                 .fillMaxHeight()
                 .width(handleW)
                 .clip(RoundedCornerShape(4.dp))
@@ -1062,7 +1092,8 @@ private fun VideoTrimTimeline(
                 .pointerInput(safeDur, totalPx, trimEndMs) {
                     detectHorizontalDragGestures { change, dragAmount ->
                         change.consume()
-                        val deltaMs = ((dragAmount / totalPx) * safeDur).toLong()
+                        val safeDrag = if (dragAmount.isFinite()) dragAmount else 0f
+                        val deltaMs = ((safeDrag / totalPx) * safeDur).takeIf { it.isFinite() }?.toLong() ?: 0L
                         onTrimEndChange(trimEndMs + deltaMs)
                     }
                 },
@@ -1129,15 +1160,16 @@ internal fun ExportStatusFooter(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        val safeProg = exportState.progress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
                         Text(
-                            text = "${exportState.label}… ${(exportState.progress * 100).toInt()}%",
+                            text = "${exportState.label}… ${(safeProg * 100f).toInt()}%",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Spacer(Modifier.height(4.dp))
                         LinearProgressIndicator(
-                            progress = { exportState.progress.coerceIn(0f, 1f) },
+                            progress = { safeProg },
                             modifier = Modifier.fillMaxWidth(),
                             color = MaterialTheme.colorScheme.primary,
                         )

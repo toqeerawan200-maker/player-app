@@ -1173,56 +1173,14 @@ private fun AudioScrubberLeaf(
     onSeekTo: (Long) -> Unit,
 ) {
     val positionState by positionStateFlow.collectAsStateWithLifecycle()
-    var sliderDragging by remember { mutableStateOf(false) }
-    var dragPos by remember { mutableFloatStateOf(0f) }
-
-    val totalDurationMs = positionState.durationMs.takeIf { it > 0L } ?: fallbackDurationMs
-    val maxDur = totalDurationMs.coerceAtLeast(1L).toFloat()
-    val displayPosMs = if (sliderDragging) dragPos.toLong() else positionState.positionMs
-
-    val theme = LocalAppTheme.current
-    val progressFrac = (displayPosMs.toFloat() / maxDur).coerceIn(0f, 1f)
-    Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center,
-    ) {
-        com.example.ui.theme.ThemedLinearProgressTrack(
-            progress = progressFrac,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp),
-        )
-        Slider(
-            value = displayPosMs.toFloat().coerceIn(0f, maxDur),
-            onValueChange = {
-                sliderDragging = true
-                dragPos = it
-            },
-            onValueChangeFinished = {
-                sliderDragging = false
-                onSeekTo(dragPos.toLong())
-            },
-            valueRange = 0f..maxDur,
-            colors = SliderDefaults.colors(
-                thumbColor = theme.seekActiveColor,
-                activeTrackColor = Color.Transparent,
-                inactiveTrackColor = Color.Transparent,
-            ),
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-    Row(modifier = Modifier.fillMaxWidth()) {
-        Text(formatDuration(displayPosMs), style = MaterialTheme.typography.labelMedium, color = labelColor)
-        Spacer(Modifier.weight(1f))
-        if (abStartMs != null) {
-            val abText = if (abEndMs != null) {
-                "A ${formatDuration(abStartMs)} → B ${formatDuration(abEndMs)}"
-            } else {
-                "A ${formatDuration(abStartMs)} → …"
-            }
-            Text(abText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-            Spacer(Modifier.weight(1f))
-        }
-        Text(formatDuration(totalDurationMs), style = MaterialTheme.typography.labelMedium, color = labelColor)
-    }
+    val totalDurationMs = positionState.durationMs.takeIf { it > 0L } ?: fallbackDurationMs.coerceAtLeast(0L)
+    com.example.ui.components.VeloSeekBar(
+        positionMs = positionState.positionMs.coerceAtLeast(0L),
+        durationMs = totalDurationMs,
+        bufferedFraction = positionState.bufferedFraction,
+        labelColor = labelColor,
+        abStartMs = abStartMs,
+        abEndMs = abEndMs,
+        onSeekTo = onSeekTo,
+    )
 }

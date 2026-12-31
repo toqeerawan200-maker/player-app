@@ -23,6 +23,11 @@ HSPLcom/example/editor/AudioEditorEngine;->**(**)**
 HSPLcom/example/editor/MediaOutputStore;->**(**)**
 HSPLcom/example/editor/MediaExportService;->**(**)**
 HSPLcom/example/editor/AnimatedGifEncoder;->**(**)**
+HSPLcom/example/vault/VaultCrypto;->**(**)**
+HSPLcom/example/vault/VaultDataSource;->**(**)**
+HSPLcom/example/vault/VaultStorageManager;->**(**)**
+HSPLcom/example/ui/screens/EncryptedVaultViewKt;->**(**)**
+HSPLcom/example/ui/screens/VaultMediaViewersKt;->**(**)**
 HSPLcom/example/ui/theme/AppThemeModelsKt;->**(**)**
 HSPLcom/example/ui/theme/AppThemePresetsKt;->**(**)**
 HSPLcom/example/ui/theme/ThemePrimitivesKt;->**(**)**

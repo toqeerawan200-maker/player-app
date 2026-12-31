@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.VeloPlayApp
 import com.example.data.model.AppLanguage
 import com.example.data.model.AudioPlayerStyle
 import com.example.data.model.DecoderMode
@@ -126,6 +127,7 @@ fun SettingsScreen(
     hasVaultPin: Boolean,
     vaultBiometricEnabled: Boolean,
     thumbnailCacheBytes: Long = 0L,
+    cacheBreakdown: VeloPlayApp.CacheBreakdown = VeloPlayApp.CacheBreakdown(),
     bottomContentPadding: Dp,
     onOpenThemes: () -> Unit = {},
     onOpenEqualizer: () -> Unit = {},
@@ -144,6 +146,10 @@ fun SettingsScreen(
     onToggleGestureDoubleTapCenter: (Boolean) -> Unit = {},
     onToggleGestureDoubleTapSeek: (Boolean) -> Unit = {},
     onToggleGestureLongPressSpeed: (Boolean) -> Unit = {},
+    onToggleGestureCenterSwipe: (Boolean) -> Unit = {},
+    onToggleGestureTripleTap: (Boolean) -> Unit = {},
+    onToggleGestureTwoFingerSpeed: (Boolean) -> Unit = {},
+    onToggleGestureTwoFingerMute: (Boolean) -> Unit = {},
     onGestureSensitivityChange: (Float) -> Unit = {},
     onToggleRememberBrightness: (Boolean) -> Unit = {},
     onToggleShowHiddenFiles: (Boolean) -> Unit,
@@ -169,7 +175,15 @@ fun SettingsScreen(
     onSetupVaultPin: () -> Unit,
     onToggleVaultBiometric: (Boolean) -> Unit,
     onClearVaultPin: () -> Unit,
+    vaultFlagSecureEnabled: Boolean = false,
+    vaultAutoLockSeconds: Int = 0,
+    onToggleVaultFlagSecure: (Boolean) -> Unit = {},
+    onSelectVaultAutoLockSeconds: (Int) -> Unit = {},
+    onOpenVault: () -> Unit = {},
+    onExportVaultBackup: () -> Unit = {},
+    onImportVaultBackup: () -> Unit = {},
     onClearThumbnailCache: () -> Unit = {},
+    onPruneOrphanLibrary: () -> Unit = {},
     onResetSettingsToDefaults: () -> Unit = {},
     safeModeEnabled: Boolean = false,
     onToggleSafeMode: (Boolean) -> Unit = {},
@@ -474,6 +488,34 @@ fun SettingsScreen(
                     )
                     SettingsDivider()
                     SettingsSwitchRow(
+                        title = "Center Swipe Up / Down (Next / Previous)",
+                        checked = playbackPrefs.gestureCenterSwipeEnabled,
+                        onCheckedChange = onToggleGestureCenterSwipe,
+                        testTag = "switch_gesture_center_swipe",
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "Triple-Tap (Aspect Ratio / 3× Seek)",
+                        checked = playbackPrefs.gestureTripleTapEnabled,
+                        onCheckedChange = onToggleGestureTripleTap,
+                        testTag = "switch_gesture_triple_tap",
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "Two-Finger Swipe (Playback Speed)",
+                        checked = playbackPrefs.gestureTwoFingerSpeedEnabled,
+                        onCheckedChange = onToggleGestureTwoFingerSpeed,
+                        testTag = "switch_gesture_two_finger_speed",
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "Two-Finger Double-Tap (Mute / Unmute)",
+                        checked = playbackPrefs.gestureTwoFingerMuteEnabled,
+                        onCheckedChange = onToggleGestureTwoFingerMute,
+                        testTag = "switch_gesture_two_finger_mute",
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
                         title = "Remember Brightness",
                         checked = playbackPrefs.rememberBrightness,
                         onCheckedChange = onToggleRememberBrightness,
@@ -557,11 +599,12 @@ fun SettingsScreen(
                 }
             }
 
-            // 6. Library
+            // 6. Storage & Library
             item(key = "group_library", contentType = "settings_section") {
+                val totalCacheBytes = maxOf(thumbnailCacheBytes, cacheBreakdown.totalBytes)
                 SettingsSectionCard(
                     icon = Icons.Rounded.Storage,
-                    title = "Library",
+                    title = "Storage",
                     testTag = "settings_card_library",
                 ) {
                     SettingsSwitchRow(
@@ -571,28 +614,89 @@ fun SettingsScreen(
                         testTag = "switch_show_hidden",
                     )
                     SettingsDivider()
+                    DiagnosticRow("Thumbnail & Image Cache", formatFileSize(cacheBreakdown.thumbnailBytes).ifBlank { "0 KB" })
+                    DiagnosticRow("Waveform Cache", formatFileSize(cacheBreakdown.waveformBytes).ifBlank { "0 KB" })
+                    DiagnosticRow("Vault Temp Files", formatFileSize(cacheBreakdown.vaultTempBytes).ifBlank { "0 KB" })
+                    DiagnosticRow("Editor Temp Files", formatFileSize(cacheBreakdown.editorTempBytes).ifBlank { "0 KB" })
+                    Spacer(Modifier.height(6.dp))
                     SettingsActionRow(
-                        title = "Clear Thumbnail Cache (${formatFileSize(thumbnailCacheBytes).ifBlank { "0 KB" }})",
+                        title = "Clear Cache (${formatFileSize(totalCacheBytes).ifBlank { "0 KB" }})",
                         leadingIcon = Icons.Rounded.DeleteSweep,
                         onClick = onClearThumbnailCache,
                         testTag = "settings_clear_cache_btn",
                     )
+                    SettingsDivider()
+                    SettingsActionRow(
+                        title = "Clean Orphan Library Entries",
+                        leadingIcon = Icons.Rounded.RestartAlt,
+                        onClick = onPruneOrphanLibrary,
+                        testTag = "settings_prune_orphans_btn",
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Clearing cache never deletes your Private Vault files, playlists, or settings.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 
-            // 7. Privacy
+            // 7. Privacy & Private Vault
             item(key = "group_privacy", contentType = "settings_section") {
                 SettingsSectionCard(
                     icon = Icons.Rounded.Lock,
-                    title = "Privacy",
+                    title = "Privacy & Private Vault",
                     testTag = "settings_card_privacy",
                 ) {
+                    SettingsActionRow(
+                        title = "Open Private Vault",
+                        leadingIcon = Icons.Rounded.Lock,
+                        onClick = onOpenVault,
+                        testTag = "settings_open_vault_btn",
+                    )
+                    SettingsDivider()
                     SettingsSwitchRow(
                         title = "Biometric Vault Unlock",
                         checked = vaultBiometricEnabled,
                         onCheckedChange = onToggleVaultBiometric,
                         testTag = "switch_vault_biometric",
                     )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "Block Screenshots in Vault",
+                        checked = vaultFlagSecureEnabled,
+                        onCheckedChange = onToggleVaultFlagSecure,
+                        testTag = "switch_vault_flag_secure",
+                    )
+                    SettingsDivider()
+                    Text(
+                        text = "Auto-Lock Timeout",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val timeouts = listOf(
+                            0 to "Immediate",
+                            30 to "30s",
+                            60 to "1m",
+                            300 to "5m",
+                            900 to "15m",
+                        )
+                        timeouts.forEach { (sec, label) ->
+                            FilterChip(
+                                selected = vaultAutoLockSeconds == sec,
+                                onClick = { onSelectVaultAutoLockSeconds(sec) },
+                                label = { Text(label, fontWeight = FontWeight.Bold, maxLines = 1) },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("vault_autolock_$sec"),
+                            )
+                        }
+                    }
                     SettingsDivider()
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -627,6 +731,36 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onExportVaultBackup,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_vault_export_btn"),
+                        ) {
+                            Text("Export Backup", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = onImportVaultBackup,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_vault_import_btn"),
+                        ) {
+                            Text("Import Backup", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "What is protected: Vault files are encrypted in private app storage with Android Keystore keys and hidden from the library, search, recents, and notifications. Warning: uninstalling VeloPlay or clearing app data permanently deletes Vault files unless you export a backup first.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 
@@ -662,24 +796,60 @@ fun SettingsScreen(
                     title = "About",
                     testTag = "settings_card_about",
                 ) {
-                    SettingsActionRow(
-                        title = "VeloPlay v${BuildConfig.VERSION_NAME}",
-                        onClick = {
-                            val now = SystemClock.elapsedRealtime()
-                            if (now - lastVersionTapMs > 2500L) {
-                                versionTapCount = 1
-                            } else {
-                                versionTapCount += 1
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable {
+                                val now = SystemClock.elapsedRealtime()
+                                if (now - lastVersionTapMs > 2500L) {
+                                    versionTapCount = 1
+                                } else {
+                                    versionTapCount += 1
+                                }
+                                lastVersionTapMs = now
+                                if (versionTapCount >= 7) {
+                                    versionTapCount = 0
+                                    onSetDeveloperOptionsUnlocked(true)
+                                    showDiagnosticsDialog = true
+                                }
                             }
-                            lastVersionTapMs = now
-                            if (versionTapCount >= 7) {
-                                versionTapCount = 0
-                                onSetDeveloperOptionsUnlocked(true)
-                                showDiagnosticsDialog = true
-                            }
-                        },
-                        testTag = "settings_version_row",
-                    )
+                            .testTag("settings_version_row"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_veloplay_mark),
+                            contentDescription = "VeloPlay logo",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp)),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "VeloPlay v${BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = activeTheme.colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "Offline Media Player & Private Vault",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = activeTheme.colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = activeTheme.colors.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                     SettingsDivider()
                     SettingsActionRow(
                         title = "Privacy Policy",

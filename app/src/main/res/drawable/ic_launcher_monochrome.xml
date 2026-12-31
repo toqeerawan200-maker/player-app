@@ -4,15 +4,21 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Pure monochrome layer for Android 13+ themed launcher icons -->
+    <!-- Pure monochrome layer for Android 13+ themed icons -->
     <path
         android:fillColor="#FFFFFFFF"
         android:fillType="evenOdd"
-        android:pathData="M54,23 C36.88,23 23,36.88 23,54 C23,71.12 36.88,85 54,85 C63.6,85 72.18,80.64 77.87,73.79 C73.71,76.39 68.79,77.9 63.52,77.9 C48.46,77.9 36.25,65.69 36.25,50.63 C36.25,38.89 43.67,28.88 54.09,25.04 C54.06,24.36 54.03,23.68 54,23 Z" />
+        android:pathData="M54,23 C36.88,23 23,36.88 23,54 C23,71.12 36.88,85 54,85 C64.1,85 73.06,80.16 78.72,72.66 C74.35,75.6 69.08,77.32 63.4,77.32 C48.26,77.32 36,65.06 36,49.92 C36,38.18 43.38,28.17 53.76,24.28 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M73.5,37.5 C79.2,43.2 81.2,51.2 79.4,59.0"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.8" />
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M62.5,25.2 A2.9,2.9 0 1,1 62.49,25.2 Z" />
+        android:pathData="M62.5,24.8 A3.0,3.0 0 1,1 62.49,24.8 Z" />
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M50.5,40.4 L71.2,52.0 C72.9,52.95 72.9,55.05 71.2,56.0 L50.5,67.6 C48.75,68.58 46.6,67.32 46.6,65.3 L46.6,42.7 C46.6,40.68 48.75,39.42 50.5,40.4 Z" />
+        android:pathData="M50.2,39.8 L71.4,51.8 C73.2,52.8 73.2,55.2 71.4,56.2 L50.2,68.2 C48.35,69.25 46.0,67.92 46.0,65.8 L46.0,42.2 C46.0,40.08 48.35,38.75 50.2,39.8 Z" />
 </vector>

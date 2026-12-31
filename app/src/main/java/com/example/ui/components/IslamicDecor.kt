@@ -839,25 +839,14 @@ fun BrandSplashScreen(
                 .scale(scale)
                 .alpha(contentAlpha),
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
+            androidx.compose.foundation.Image(
+                painter = painterResource(id = R.drawable.ic_veloplay_mark),
+                contentDescription = "VeloPlay",
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
-                    .size(138.dp)
-                    .clip(frameShape)
-                    .background(theme.splashBottomColor.copy(alpha = 0.28f))
-                    .border(
-                        width = theme.shapes.cardBorderWidthDp.coerceAtLeast(1.2.dp),
-                        color = theme.splashAccentColor.copy(alpha = 0.65f),
-                        shape = frameShape,
-                    ),
-            ) {
-                com.example.ui.theme.ThemeVectorIllustration(
-                    style = theme.illustrationStyle,
-                    primaryColor = theme.splashAccentColor,
-                    secondaryColor = titleColor.copy(alpha = 0.72f),
-                    size = 112.dp,
-                )
-            }
+                    .size(116.dp)
+                    .clip(RoundedCornerShape(26.dp)),
+            )
             Spacer(Modifier.height(22.dp))
             Text(
                 text = "VeloPlay",

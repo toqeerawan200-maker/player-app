@@ -101,12 +101,19 @@ fun FloatingVideoPopup(
         modifier = modifier
             .width(236.dp)
             .aspectRatio(16f / 9f)
-            .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
+            .offset {
+                IntOffset(
+                    offsetX.takeIf { it.isFinite() }?.roundToInt() ?: 0,
+                    offsetY.takeIf { it.isFinite() }?.roundToInt() ?: 0,
+                )
+            }
             .pointerInput(Unit) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
-                    offsetX = (offsetX + dragAmount.x).coerceIn(-450f, 450f)
-                    offsetY = (offsetY + dragAmount.y).coerceIn(-900f, 400f)
+                    val dx = if (dragAmount.x.isFinite()) dragAmount.x else 0f
+                    val dy = if (dragAmount.y.isFinite()) dragAmount.y else 0f
+                    offsetX = (offsetX + dx).coerceIn(-450f, 450f)
+                    offsetY = (offsetY + dy).coerceIn(-900f, 400f)
                 }
             }
             .testTag("floating_video_popup"),

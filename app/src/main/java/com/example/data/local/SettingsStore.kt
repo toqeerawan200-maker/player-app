@@ -79,6 +79,11 @@ class SettingsStore(private val context: Context) {
         val VAULT_PIN_HASH = stringPreferencesKey("vault_pin_hash")
         val VAULT_PIN_SALT = stringPreferencesKey("vault_pin_salt")
         val VAULT_BIOMETRIC_ENABLED = booleanPreferencesKey("vault_biometric_enabled")
+        val VAULT_FLAG_SECURE_ENABLED = booleanPreferencesKey("vault_flag_secure_enabled")
+        val VAULT_AUTO_LOCK_SECONDS = intPreferencesKey("vault_auto_lock_seconds")
+        val VAULT_FIRST_NOTICE_DISMISSED = booleanPreferencesKey("vault_first_notice_dismissed")
+        val VAULT_WRONG_PIN_ATTEMPTS = intPreferencesKey("vault_wrong_pin_attempts")
+        val VAULT_LOCKOUT_UNTIL_MS = longPreferencesKey("vault_lockout_until_ms")
         val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
         val EQ_PRESET = stringPreferencesKey("eq_preset")
         val EQ_BANDS = stringPreferencesKey("eq_bands_10")
@@ -113,10 +118,15 @@ class SettingsStore(private val context: Context) {
         val GESTURE_DOUBLE_TAP_CENTER_PP = booleanPreferencesKey("gesture_double_tap_center_pp")
         val GESTURE_DOUBLE_TAP_SEEK_ENABLED = booleanPreferencesKey("gesture_double_tap_seek_enabled")
         val GESTURE_LONG_PRESS_SPEED_ENABLED = booleanPreferencesKey("gesture_long_press_speed_enabled")
+        val GESTURE_CENTER_SWIPE_ENABLED = booleanPreferencesKey("gesture_center_swipe_enabled")
+        val GESTURE_TRIPLE_TAP_ENABLED = booleanPreferencesKey("gesture_triple_tap_enabled")
+        val GESTURE_TWO_FINGER_SPEED_ENABLED = booleanPreferencesKey("gesture_two_finger_speed_enabled")
+        val GESTURE_TWO_FINGER_MUTE_ENABLED = booleanPreferencesKey("gesture_two_finger_mute_enabled")
         val GESTURE_SENSITIVITY = floatPreferencesKey("gesture_sensitivity")
         val REMEMBER_BRIGHTNESS = booleanPreferencesKey("remember_brightness")
         val SAVED_BRIGHTNESS = floatPreferencesKey("saved_brightness")
         val APP_THEME_ID = stringPreferencesKey("app_theme_id")
+        val DEFAULT_THEME_ROYAL_MIGRATED_V1 = booleanPreferencesKey("default_theme_royal_migrated_v1")
         val THEME_FOLLOW_SYSTEM = booleanPreferencesKey("theme_follow_system_light_dark")
         val AUTO_ISLAMIC_THEME = booleanPreferencesKey("auto_islamic_theme_enabled")
         val DISMISSED_ISLAMIC_SUGGESTION = stringPreferencesKey("dismissed_islamic_suggestion_key")
@@ -253,10 +263,14 @@ class SettingsStore(private val context: Context) {
             gestureDoubleTapCenterPlayPause = prefs[Keys.GESTURE_DOUBLE_TAP_CENTER_PP] ?: true,
             gestureDoubleTapSeekEnabled = prefs[Keys.GESTURE_DOUBLE_TAP_SEEK_ENABLED] ?: true,
             gestureLongPressSpeedEnabled = prefs[Keys.GESTURE_LONG_PRESS_SPEED_ENABLED] ?: true,
+            gestureCenterSwipeEnabled = prefs[Keys.GESTURE_CENTER_SWIPE_ENABLED] ?: true,
+            gestureTripleTapEnabled = prefs[Keys.GESTURE_TRIPLE_TAP_ENABLED] ?: true,
+            gestureTwoFingerSpeedEnabled = prefs[Keys.GESTURE_TWO_FINGER_SPEED_ENABLED] ?: true,
+            gestureTwoFingerMuteEnabled = prefs[Keys.GESTURE_TWO_FINGER_MUTE_ENABLED] ?: true,
             gestureSensitivity = (prefs[Keys.GESTURE_SENSITIVITY] ?: 1.0f).coerceIn(0.5f, 2.0f),
             rememberBrightness = prefs[Keys.REMEMBER_BRIGHTNESS] ?: false,
             savedBrightness = prefs[Keys.SAVED_BRIGHTNESS] ?: -1f,
-            appThemeId = prefs[Keys.APP_THEME_ID] ?: "MADINAH_EMERALD",
+            appThemeId = prefs[Keys.APP_THEME_ID] ?: "OTTOMAN_ROYAL",
             themeFollowSystemLightDark = prefs[Keys.THEME_FOLLOW_SYSTEM] ?: false,
             autoIslamicThemeEnabled = prefs[Keys.AUTO_ISLAMIC_THEME] ?: false,
             dismissedIslamicSuggestionKey = prefs[Keys.DISMISSED_ISLAMIC_SUGGESTION] ?: "",
@@ -269,6 +283,22 @@ class SettingsStore(private val context: Context) {
 
     val vaultBiometricEnabled: Flow<Boolean> = context.veloDataStore.data.map { prefs ->
         prefs[Keys.VAULT_BIOMETRIC_ENABLED] ?: true
+    }
+
+    val vaultFlagSecureEnabled: Flow<Boolean> = context.veloDataStore.data.map { prefs ->
+        prefs[Keys.VAULT_FLAG_SECURE_ENABLED] ?: false
+    }
+
+    val vaultAutoLockSeconds: Flow<Int> = context.veloDataStore.data.map { prefs ->
+        (prefs[Keys.VAULT_AUTO_LOCK_SECONDS] ?: 0).coerceIn(0, 3600)
+    }
+
+    val vaultFirstNoticeDismissed: Flow<Boolean> = context.veloDataStore.data.map { prefs ->
+        prefs[Keys.VAULT_FIRST_NOTICE_DISMISSED] ?: false
+    }
+
+    val vaultLockoutUntilMs: Flow<Long> = context.veloDataStore.data.map { prefs ->
+        prefs[Keys.VAULT_LOCKOUT_UNTIL_MS] ?: 0L
     }
 
     val safeModeEnabled: Flow<Boolean> = context.veloDataStore.data.map { prefs ->
@@ -474,6 +504,18 @@ class SettingsStore(private val context: Context) {
         context.veloDataStore.edit { it[Keys.VAULT_BIOMETRIC_ENABLED] = enabled }
     }
 
+    suspend fun setVaultFlagSecureEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.VAULT_FLAG_SECURE_ENABLED] = enabled }
+    }
+
+    suspend fun setVaultAutoLockSeconds(seconds: Int) {
+        context.veloDataStore.edit { it[Keys.VAULT_AUTO_LOCK_SECONDS] = seconds.coerceIn(0, 3600) }
+    }
+
+    suspend fun setVaultFirstNoticeDismissed(dismissed: Boolean) {
+        context.veloDataStore.edit { it[Keys.VAULT_FIRST_NOTICE_DISMISSED] = dismissed }
+    }
+
     suspend fun setVaultPin(pin: String) {
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val saltB64 = Base64.encodeToString(salt, Base64.NO_WRAP)
@@ -481,22 +523,51 @@ class SettingsStore(private val context: Context) {
         context.veloDataStore.edit { prefs ->
             prefs[Keys.VAULT_PIN_SALT] = saltB64
             prefs[Keys.VAULT_PIN_HASH] = hash
+            prefs[Keys.VAULT_WRONG_PIN_ATTEMPTS] = 0
+            prefs[Keys.VAULT_LOCKOUT_UNTIL_MS] = 0L
         }
     }
 
     suspend fun verifyVaultPin(pin: String): Boolean {
         val prefs = context.veloDataStore.data.first()
+        val now = System.currentTimeMillis()
+        val lockoutUntil = prefs[Keys.VAULT_LOCKOUT_UNTIL_MS] ?: 0L
+        if (now < lockoutUntil) return false
+
         val saltB64 = prefs[Keys.VAULT_PIN_SALT] ?: return false
         val expectedHash = prefs[Keys.VAULT_PIN_HASH] ?: return false
         val salt = runCatching { Base64.decode(saltB64, Base64.NO_WRAP) }.getOrNull() ?: return false
         val actualHash = hashPin(pin, salt)
-        return MessageDigest.isEqual(actualHash.toByteArray(), expectedHash.toByteArray())
+        val ok = MessageDigest.isEqual(actualHash.toByteArray(), expectedHash.toByteArray())
+        context.veloDataStore.edit { p ->
+            if (ok) {
+                p[Keys.VAULT_WRONG_PIN_ATTEMPTS] = 0
+                p[Keys.VAULT_LOCKOUT_UNTIL_MS] = 0L
+            } else {
+                val attempts = (p[Keys.VAULT_WRONG_PIN_ATTEMPTS] ?: 0) + 1
+                p[Keys.VAULT_WRONG_PIN_ATTEMPTS] = attempts
+                if (attempts >= 5) {
+                    val multiplier = (1 shl ((attempts - 5).coerceAtMost(3)))
+                    val lockoutMs = (30_000L * multiplier).coerceAtMost(300_000L)
+                    p[Keys.VAULT_LOCKOUT_UNTIL_MS] = now + lockoutMs
+                }
+            }
+        }
+        return ok
+    }
+
+    suspend fun getVaultLockoutRemainingMs(): Long {
+        val prefs = context.veloDataStore.data.first()
+        val until = prefs[Keys.VAULT_LOCKOUT_UNTIL_MS] ?: 0L
+        return (until - System.currentTimeMillis()).coerceAtLeast(0L)
     }
 
     suspend fun clearVaultPin() {
         context.veloDataStore.edit { prefs ->
             prefs.remove(Keys.VAULT_PIN_HASH)
             prefs.remove(Keys.VAULT_PIN_SALT)
+            prefs[Keys.VAULT_WRONG_PIN_ATTEMPTS] = 0
+            prefs[Keys.VAULT_LOCKOUT_UNTIL_MS] = 0L
         }
     }
 
@@ -679,6 +750,22 @@ class SettingsStore(private val context: Context) {
         context.veloDataStore.edit { it[Keys.GESTURE_LONG_PRESS_SPEED_ENABLED] = enabled }
     }
 
+    suspend fun setGestureCenterSwipeEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.GESTURE_CENTER_SWIPE_ENABLED] = enabled }
+    }
+
+    suspend fun setGestureTripleTapEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.GESTURE_TRIPLE_TAP_ENABLED] = enabled }
+    }
+
+    suspend fun setGestureTwoFingerSpeedEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.GESTURE_TWO_FINGER_SPEED_ENABLED] = enabled }
+    }
+
+    suspend fun setGestureTwoFingerMuteEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.GESTURE_TWO_FINGER_MUTE_ENABLED] = enabled }
+    }
+
     suspend fun setGestureSensitivity(sensitivity: Float) {
         context.veloDataStore.edit { it[Keys.GESTURE_SENSITIVITY] = sensitivity.coerceIn(0.5f, 2.0f) }
     }
@@ -692,7 +779,22 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun setAppThemeId(themeId: String) {
-        context.veloDataStore.edit { it[Keys.APP_THEME_ID] = themeId }
+        context.veloDataStore.edit {
+            it[Keys.APP_THEME_ID] = themeId
+            it[Keys.DEFAULT_THEME_ROYAL_MIGRATED_V1] = true
+        }
+    }
+
+    suspend fun migrateLegacyGreenDefaultIfNeeded() {
+        context.veloDataStore.edit { prefs ->
+            if (prefs[Keys.DEFAULT_THEME_ROYAL_MIGRATED_V1] != true) {
+                val current = prefs[Keys.APP_THEME_ID]
+                if (current == null || current == "MADINAH_EMERALD") {
+                    prefs[Keys.APP_THEME_ID] = "OTTOMAN_ROYAL"
+                }
+                prefs[Keys.DEFAULT_THEME_ROYAL_MIGRATED_V1] = true
+            }
+        }
     }
 
     suspend fun setThemeFollowSystemLightDark(follow: Boolean) {
