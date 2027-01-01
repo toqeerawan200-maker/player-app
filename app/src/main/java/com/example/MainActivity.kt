@@ -50,7 +50,16 @@ class MainActivity : FragmentActivity() {
             androidx.compose.runtime.LaunchedEffect(prefs.appLanguage) {
                 com.example.player.LocaleHelper.applySystemLocaleIfSupported(applicationContext, prefs.appLanguage)
             }
-            // FLAG_SECURE is strictly scoped to the visible Private Vault screen (never global).
+            val isVaultOpen by viewModel.isVaultScreenOpen.collectAsStateWithLifecycle()
+            androidx.compose.runtime.LaunchedEffect(prefs.appFlagSecureEnabled, isVaultOpen) {
+                runCatching {
+                    if (prefs.appFlagSecureEnabled || isVaultOpen) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                }
+            }
 
             VeloPlayTheme(
                 appThemeId = activeThemeId,
@@ -75,7 +84,10 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        runCatching { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        val keepSecureForRecents = runCatching { viewModel.playbackPreferences.value.appFlagSecureEnabled }.getOrDefault(false)
+        if (!keepSecureForRecents) {
+            runCatching { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        }
         runCatching { viewModel.onAppBackgrounded() }
     }
 
@@ -130,10 +142,7 @@ class MainActivity : FragmentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val handled = runCatching {
-            val state = viewModel.playbackState.value
-            val isPlayerActive = state.isVideoSurfaceOpen || state.isAudioSheetOpen
-            val hudEnabled = viewModel.playbackPreferences.value.customVolumeHudEnabled
-            if (hudEnabled && isPlayerActive) {
+            if (!inPipMode) {
                 when (event.keyCode) {
                     KeyEvent.KEYCODE_VOLUME_UP -> {
                         if (event.action == KeyEvent.ACTION_DOWN) {

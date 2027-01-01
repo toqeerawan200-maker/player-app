@@ -58,6 +58,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import com.example.ui.util.safeRoundToInt
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -471,7 +472,7 @@ fun RedesignedEqualizerPanel(
                                 modifier = Modifier.width(50.dp),
                             ) {
                                 Text(
-                                    text = "${if (value > 0f) "+" else ""}${value.roundToInt()}",
+                                    text = "${if (value > 0f) "+" else ""}${value.safeRoundToInt(0)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (effectiveEnabled) theme.colors.primary else theme.colors.onSurfaceVariant,
                                     fontWeight = FontWeight.Bold,
@@ -546,41 +547,62 @@ fun RedesignedEqualizerPanel(
                     },
                 )
                 EqLabeledSlider(
-                    label = "Bass Boost",
-                    valueText = "${(active.bassBoost / 10f).roundToInt()}%",
+                    label = if (active.bassBoostSupported) "Bass Boost" else "Bass Boost (Unavailable)",
+                    valueText = if (active.bassBoostSupported) "${(active.bassBoost / 10f).safeRoundToInt(0)}%" else "N/A",
                     value = active.bassBoost.toFloat(),
                     range = 0f..1000f,
-                    enabled = effectiveEnabled,
-                    onChange = { pushDrag(active.copy(enabled = true, presetName = "Custom", bassBoost = it.roundToInt())) },
+                    enabled = effectiveEnabled && active.bassBoostSupported,
+                    onChange = { pushDrag(active.copy(enabled = true, presetName = "Custom", bassBoost = it.safeRoundToInt(0))) },
                     onFinish = {
                         pushCommit(draftState)
                         onUpdateBass(draftState.bassBoost)
                     },
                 )
+                if (!active.bassBoostSupported) {
+                    Text(
+                        text = "Bass Boost hardware effect is not supported on this device.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = theme.colors.onSurfaceVariant,
+                    )
+                }
                 EqLabeledSlider(
-                    label = "Virtualizer / Surround",
-                    valueText = "${(active.virtualizer / 10f).roundToInt()}%",
+                    label = if (active.virtualizerSupported) "Virtualizer / Surround" else "Virtualizer / Surround (Unavailable)",
+                    valueText = if (active.virtualizerSupported) "${(active.virtualizer / 10f).safeRoundToInt(0)}%" else "N/A",
                     value = active.virtualizer.toFloat(),
                     range = 0f..1000f,
-                    enabled = effectiveEnabled,
-                    onChange = { pushDrag(active.copy(enabled = true, presetName = "Custom", virtualizer = it.roundToInt())) },
+                    enabled = effectiveEnabled && active.virtualizerSupported,
+                    onChange = { pushDrag(active.copy(enabled = true, presetName = "Custom", virtualizer = it.safeRoundToInt(0))) },
                     onFinish = {
                         pushCommit(draftState)
                         onUpdateVirtualizer(draftState.virtualizer)
                     },
                 )
+                if (!active.virtualizerSupported) {
+                    Text(
+                        text = "Virtualizer hardware effect is not supported on this device.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = theme.colors.onSurfaceVariant,
+                    )
+                }
                 EqLabeledSlider(
-                    label = "Loudness Enhancer",
+                    label = if (active.loudnessSupported) "Loudness Enhancer" else "Loudness Enhancer (Software DSP)",
                     valueText = "+${"%.1f".format(active.loudnessEnhancerGainMb / 100f)} dB",
                     value = active.loudnessEnhancerGainMb.toFloat(),
                     range = 0f..1200f,
                     enabled = effectiveEnabled,
-                    onChange = { pushDrag(active.copy(enabled = true, loudnessEnhancerGainMb = it.roundToInt())) },
+                    onChange = { pushDrag(active.copy(enabled = true, loudnessEnhancerGainMb = it.safeRoundToInt(0))) },
                     onFinish = {
                         pushCommit(draftState)
                         onUpdateLoudnessGainMb(draftState.loudnessEnhancerGainMb)
                     },
                 )
+                if (!active.loudnessSupported) {
+                    Text(
+                        text = "Hardware loudness enhancer unavailable; using built-in software boost limiter.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = theme.colors.onSurfaceVariant,
+                    )
+                }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -589,7 +611,7 @@ fun RedesignedEqualizerPanel(
                         color = theme.colors.onSurface,
                         modifier = Modifier.weight(1f),
                     )
-                    val balPct = (active.stereoBalance * 100f).roundToInt()
+                    val balPct = (active.stereoBalance * 100f).safeRoundToInt(0)
                     Text(
                         text = when {
                             abs(balPct) <= 2 -> "Center"
@@ -621,7 +643,18 @@ fun RedesignedEqualizerPanel(
 
                 HorizontalDivider(color = theme.colors.outlineVariant.copy(alpha = 0.5f))
 
-                Text("Reverb Environment", style = MaterialTheme.typography.labelLarge, color = theme.colors.onSurface)
+                Text(
+                    text = if (active.reverbSupported) "Reverb Environment" else "Reverb Environment (Unavailable on device)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = theme.colors.onSurface,
+                )
+                if (!active.reverbSupported) {
+                    Text(
+                        text = "Preset Reverb hardware effect is not supported on this device.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = theme.colors.onSurfaceVariant,
+                    )
+                }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -629,6 +662,7 @@ fun RedesignedEqualizerPanel(
                     ReverbPreset.entries.forEach { preset ->
                         FilterChip(
                             selected = active.reverbPreset == preset,
+                            enabled = active.reverbSupported || preset == ReverbPreset.NONE,
                             onClick = { onSelectReverb(preset) },
                             label = { Text(preset.label, maxLines = 1) },
                             modifier = Modifier.heightIn(min = 48.dp),

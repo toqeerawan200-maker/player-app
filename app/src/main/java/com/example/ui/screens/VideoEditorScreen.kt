@@ -3,6 +3,8 @@ package com.example.ui.screens
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import com.example.ui.util.safeRoundToInt
+import com.example.ui.util.safeRoundToLong
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -660,7 +662,7 @@ fun VideoEditorScreen(
                     )
                     Slider(
                         value = speed,
-                        onValueChange = { speed = (it * 4f).roundToInt() / 4f },
+                        onValueChange = { speed = (it * 4f).safeRoundToInt(4) / 4f },
                         valueRange = 0.25f..4.0f,
                     )
                     Row(
@@ -704,10 +706,10 @@ fun VideoEditorScreen(
                         }
                     }
                     if (cropAspect == CropAspect.FREE) {
-                        EditorSliderRow("Left Trim", "${(freeLeft * 100).toInt()}%", freeLeft, 0f..0.40f) { freeLeft = it }
-                        EditorSliderRow("Right Trim", "${(freeRight * 100).toInt()}%", freeRight, 0f..0.40f) { freeRight = it }
-                        EditorSliderRow("Top Trim", "${(freeTop * 100).toInt()}%", freeTop, 0f..0.40f) { freeTop = it }
-                        EditorSliderRow("Bottom Trim", "${(freeBottom * 100).toInt()}%", freeBottom, 0f..0.40f) { freeBottom = it }
+                        EditorSliderRow("Left Trim", "${(freeLeft * 100).safeRoundToInt(0)}%", freeLeft, 0f..0.40f) { freeLeft = it }
+                        EditorSliderRow("Right Trim", "${(freeRight * 100).safeRoundToInt(0)}%", freeRight, 0f..0.40f) { freeRight = it }
+                        EditorSliderRow("Top Trim", "${(freeTop * 100).safeRoundToInt(0)}%", freeTop, 0f..0.40f) { freeTop = it }
+                        EditorSliderRow("Bottom Trim", "${(freeBottom * 100).safeRoundToInt(0)}%", freeBottom, 0f..0.40f) { freeBottom = it }
                     }
                 }
 
@@ -735,13 +737,13 @@ fun VideoEditorScreen(
                     }
                     if (!muteAudio) {
                         EditorSliderRow("Volume Gain", "$volumePercent%", volumePercent.toFloat(), 0f..300f) {
-                            volumePercent = it.roundToInt()
+                            volumePercent = it.safeRoundToInt(100)
                         }
                         EditorSliderRow("Fade In", "${fadeInMs / 1000f}s", fadeInMs.toFloat(), 0f..5000f) {
-                            fadeInMs = it.roundToLong()
+                            fadeInMs = it.safeRoundToLong(0L)
                         }
                         EditorSliderRow("Fade Out", "${fadeOutMs / 1000f}s", fadeOutMs.toFloat(), 0f..5000f) {
-                            fadeOutMs = it.roundToLong()
+                            fadeOutMs = it.safeRoundToLong(0L)
                         }
                     }
                     OutlinedButton(
@@ -765,9 +767,9 @@ fun VideoEditorScreen(
                 }
 
                 VideoEditorTab.COLOR -> {
-                    EditorSliderRow("Brightness", "${(brightness * 100).roundToInt()}%", brightness, -0.5f..0.5f) { brightness = it }
-                    EditorSliderRow("Contrast", "${(contrast * 100).roundToInt()}%", contrast, -0.5f..0.5f) { contrast = it }
-                    EditorSliderRow("Saturation", "${(saturation * 100).roundToInt()}%", saturation, -1.0f..1.0f) { saturation = it }
+                    EditorSliderRow("Brightness", "${(brightness * 100).safeRoundToInt(0)}%", brightness, -0.5f..0.5f) { brightness = it }
+                    EditorSliderRow("Contrast", "${(contrast * 100).safeRoundToInt(0)}%", contrast, -0.5f..0.5f) { contrast = it }
+                    EditorSliderRow("Saturation", "${(saturation * 100).safeRoundToInt(0)}%", saturation, -1.0f..1.0f) { saturation = it }
                     TextButton(
                         onClick = { brightness = 0f; contrast = 0f; saturation = 0f },
                         modifier = Modifier.heightIn(min = 48.dp),
@@ -971,7 +973,7 @@ private fun VideoTrimTimeline(
         val handleW = 14.dp
         val handleWPx = with(density) { handleW.toPx() }.takeIf { it.isFinite() }?.coerceAtLeast(1f) ?: 14f
         val halfHandlePx = handleWPx * 0.5f
-        val maxOffsetPx = (totalPx - handleWPx).coerceAtLeast(0f).roundToInt()
+        val maxOffsetPx = (totalPx - handleWPx).coerceAtLeast(0f).safeRoundToInt(0)
 
         // Cached thumbnail frames row
         Row(
@@ -1034,8 +1036,8 @@ private fun VideoTrimTimeline(
         Box(
             modifier = Modifier
                 .offset {
-                    val x = (startFrac * totalPx).takeIf { it.isFinite() }?.roundToInt() ?: 0
-                    IntOffset(x.coerceIn(0, totalPx.roundToInt()), 0)
+                    val x = (startFrac * totalPx).safeRoundToInt(0)
+                    IntOffset(x.coerceIn(0, totalPx.safeRoundToInt(0)), 0)
                 }
                 .fillMaxHeight()
                 .width(maxWidth * (endFrac - startFrac).coerceIn(0.02f, 1f))
@@ -1046,8 +1048,8 @@ private fun VideoTrimTimeline(
         Box(
             modifier = Modifier
                 .offset {
-                    val x = (playFrac * totalPx).takeIf { it.isFinite() }?.roundToInt() ?: 0
-                    IntOffset(x.coerceIn(0, (totalPx - 3f).coerceAtLeast(0f).roundToInt()), 0)
+                    val x = (playFrac * totalPx).safeRoundToInt(0)
+                    IntOffset(x.coerceIn(0, (totalPx - 3f).coerceAtLeast(0f).safeRoundToInt(0)), 0)
                 }
                 .fillMaxHeight()
                 .width(2.5.dp)

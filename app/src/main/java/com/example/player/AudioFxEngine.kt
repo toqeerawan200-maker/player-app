@@ -8,8 +8,19 @@ import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
 import com.example.data.model.EqualizerUiState
 import com.example.data.model.ReverbPreset
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 import kotlin.math.roundToInt
+
+data class EffectSupport(
+    val equalizer: Boolean = true,
+    val bassBoost: Boolean = true,
+    val virtualizer: Boolean = true,
+    val loudnessEnhancer: Boolean = true,
+    val presetReverb: Boolean = true,
+)
 
 /**
  * Dual-layer AudioFX engine binding Android Equalizer (10-band mapped),
@@ -48,6 +59,25 @@ class AudioFxEngine(
     var hardwareSupported: Boolean = true
         private set
 
+    private val _effectSupportFlow = MutableStateFlow(EffectSupport())
+    val effectSupportFlow: StateFlow<EffectSupport> = _effectSupportFlow.asStateFlow()
+
+    private fun publishSupport() {
+        val eqOk = !equalizerUnsupported && isEffectSupported(AudioEffect.EFFECT_TYPE_EQUALIZER)
+        val bbOk = !bassBoostUnsupported && isEffectSupported(AudioEffect.EFFECT_TYPE_BASS_BOOST)
+        val vzOk = !virtualizerUnsupported && isEffectSupported(AudioEffect.EFFECT_TYPE_VIRTUALIZER)
+        val leOk = !loudnessEnhancerUnsupported && isEffectSupported(EFFECT_TYPE_LOUDNESS_ENHANCER_UUID)
+        val prOk = !presetReverbUnsupported && isEffectSupported(AudioEffect.EFFECT_TYPE_PRESET_REVERB, requireInsertMode = true)
+        hardwareSupported = eqOk
+        _effectSupportFlow.value = EffectSupport(
+            equalizer = eqOk,
+            bassBoost = bbOk,
+            virtualizer = vzOk,
+            loudnessEnhancer = leOk,
+            presetReverb = prOk,
+        )
+    }
+
     private fun isEffectSupported(typeUuid: UUID, requireInsertMode: Boolean = false): Boolean {
         return supportedEffects.any { descriptor ->
             descriptor.type == typeUuid &&
@@ -60,17 +90,16 @@ class AudioFxEngine(
         if (sessionId == 0 || equalizerUnsupported) return null
         if (!isEffectSupported(AudioEffect.EFFECT_TYPE_EQUALIZER)) {
             equalizerUnsupported = true
-            hardwareSupported = false
+            publishSupport()
             return null
         }
         val created = runCatching { Equalizer(0, sessionId) }.getOrNull()
         if (created == null) {
             equalizerUnsupported = true
-            hardwareSupported = false
         } else {
             equalizer = created
-            hardwareSupported = true
         }
+        publishSupport()
         return created
     }
 
@@ -79,11 +108,13 @@ class AudioFxEngine(
         if (sessionId == 0 || bassBoostUnsupported) return null
         if (!isEffectSupported(AudioEffect.EFFECT_TYPE_BASS_BOOST)) {
             bassBoostUnsupported = true
+            publishSupport()
             return null
         }
         val created = runCatching { BassBoost(0, sessionId) }.getOrNull()
         if (created == null) {
             bassBoostUnsupported = true
+            publishSupport()
         } else {
             bassBoost = created
         }
@@ -95,11 +126,13 @@ class AudioFxEngine(
         if (sessionId == 0 || virtualizerUnsupported) return null
         if (!isEffectSupported(AudioEffect.EFFECT_TYPE_VIRTUALIZER)) {
             virtualizerUnsupported = true
+            publishSupport()
             return null
         }
         val created = runCatching { Virtualizer(0, sessionId) }.getOrNull()
         if (created == null) {
             virtualizerUnsupported = true
+            publishSupport()
         } else {
             virtualizer = created
         }
@@ -111,11 +144,13 @@ class AudioFxEngine(
         if (sessionId == 0 || loudnessEnhancerUnsupported) return null
         if (!isEffectSupported(EFFECT_TYPE_LOUDNESS_ENHANCER_UUID)) {
             loudnessEnhancerUnsupported = true
+            publishSupport()
             return null
         }
         val created = runCatching { LoudnessEnhancer(sessionId) }.getOrNull()
         if (created == null) {
             loudnessEnhancerUnsupported = true
+            publishSupport()
         } else {
             loudnessEnhancer = created
         }
@@ -127,11 +162,13 @@ class AudioFxEngine(
         if (sessionId == 0 || presetReverbUnsupported) return null
         if (!isEffectSupported(AudioEffect.EFFECT_TYPE_PRESET_REVERB, requireInsertMode = true)) {
             presetReverbUnsupported = true
+            publishSupport()
             return null
         }
         val created = runCatching { PresetReverb(0, sessionId) }.getOrNull()
         if (created == null) {
             presetReverbUnsupported = true
+            publishSupport()
         } else {
             presetReverb = created
         }
@@ -164,7 +201,7 @@ class AudioFxEngine(
             runCatching {
                 releaseInternal()
                 attachedSessionId = sessionId
-                hardwareSupported = !equalizerUnsupported && isEffectSupported(AudioEffect.EFFECT_TYPE_EQUALIZER)
+                publishSupport()
                 applyHardwareEffects(currentState)
             }
         }

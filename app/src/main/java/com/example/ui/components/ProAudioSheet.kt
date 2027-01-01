@@ -40,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import com.example.ui.util.safeRoundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -224,7 +225,7 @@ fun VolumeBoostCard(
             Slider(
                 value = displayBoost.toFloat(),
                 onValueChange = { raw ->
-                    val next = raw.roundToInt().coerceIn(0, 300)
+                    val next = raw.safeRoundToInt(100).coerceIn(0, 300)
                     isDragging = true
                     localBoost = next
                     if (onBoostDrag != null) {
@@ -517,7 +518,7 @@ fun HighEqualizerCard(
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        text = "%+d dB".format(levelDb.roundToInt()),
+                        text = "%+d dB".format(levelDb.safeRoundToInt(0)),
                         style = MaterialTheme.typography.labelSmall,
                         color = if (activeEq.enabled && levelDb != 0f) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.width(46.dp),
@@ -565,15 +566,16 @@ fun HighEqualizerCard(
                     Row(modifier = Modifier.fillMaxWidth()) {
                         Text("Bass Boost", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                         Text(
-                            "${activeEq.bassBoost / 10}%",
+                            if (activeEq.bassBoostSupported) "${activeEq.bassBoost / 10}%" else "N/A",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
                     Slider(
                         value = activeEq.bassBoost.toFloat(),
+                        enabled = activeEq.bassBoostSupported,
                         onValueChange = { value ->
-                            val clamped = value.roundToInt().coerceIn(0, 1000)
+                            val clamped = value.safeRoundToInt(0).coerceIn(0, 1000)
                             if (onEqDrag != null) {
                                 emitDrag(activeEq.copy(enabled = true, presetName = "Custom", bassBoost = clamped))
                             } else {
@@ -591,20 +593,24 @@ fun HighEqualizerCard(
                             activeTrackColor = MaterialTheme.colorScheme.primary,
                         ),
                     )
+                    if (!activeEq.bassBoostSupported) {
+                        Text("Not supported", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Row(modifier = Modifier.fillMaxWidth()) {
                         Text("3D Surround", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                         Text(
-                            "${activeEq.virtualizer / 10}%",
+                            if (activeEq.virtualizerSupported) "${activeEq.virtualizer / 10}%" else "N/A",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.secondary,
                         )
                     }
                     Slider(
                         value = activeEq.virtualizer.toFloat(),
+                        enabled = activeEq.virtualizerSupported,
                         onValueChange = { value ->
-                            val clamped = value.roundToInt().coerceIn(0, 1000)
+                            val clamped = value.safeRoundToInt(0).coerceIn(0, 1000)
                             if (onEqDrag != null) {
                                 emitDrag(activeEq.copy(enabled = true, presetName = "Custom", virtualizer = clamped))
                             } else {
@@ -622,6 +628,9 @@ fun HighEqualizerCard(
                             activeTrackColor = MaterialTheme.colorScheme.secondary,
                         ),
                     )
+                    if (!activeEq.virtualizerSupported) {
+                        Text("Not supported", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
 

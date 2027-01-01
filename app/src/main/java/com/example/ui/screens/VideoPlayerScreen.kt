@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
+import com.example.ui.util.safeRoundToInt
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
@@ -24,6 +25,7 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -35,6 +37,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -67,6 +70,7 @@ import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
@@ -102,6 +106,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -171,6 +176,7 @@ import com.example.player.PlaybackUiState
 import com.example.player.RecompDiagnostics
 import com.example.ui.components.PlayerGestureLayer
 import com.example.ui.components.SpeedOverlayPill
+import com.example.data.local.VideoBookmarkEntity
 import com.example.ui.components.VeloSeekBar
 import com.example.ui.components.VerticalCentreLevelBar
 import com.example.ui.components.formatDuration
@@ -179,6 +185,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import java.text.SimpleDateFormat
@@ -218,10 +225,14 @@ fun VideoPlayerScreen(
     tripleTapEnabled: Boolean = true,
     twoFingerSpeedEnabled: Boolean = true,
     twoFingerMuteEnabled: Boolean = true,
+    swipeDownMinimizeEnabled: Boolean = true,
     gestureSensitivity: Float = 1.0f,
     rememberBrightness: Boolean = false,
     savedBrightness: Float = -1f,
     onBrightnessCommit: (Float) -> Unit = {},
+    bookmarks: List<VideoBookmarkEntity> = emptyList(),
+    onAddBookmark: (label: String, posMs: Long) -> Unit = { _, _ -> },
+    onDeleteBookmark: (Long) -> Unit = {},
     inPipMode: Boolean,
     onCycleDecoderMode: () -> Unit,
     onCycleHdrMode: () -> Unit = {},
@@ -278,6 +289,10 @@ fun VideoPlayerScreen(
     var showAudioTrackSheet by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
     var showMoreSheet by remember { mutableStateOf(false) }
+    var showBookmarksDialog by remember { mutableStateOf(false) }
+    var showScreenshotFlash by remember { mutableStateOf(false) }
+    var topHintText by remember { mutableStateOf<String?>(null) }
+    var topHintTick by remember { mutableIntStateOf(0) }
 
     var hudType by remember { mutableStateOf(GestureHudType.NONE) }
     var hudValue by remember { mutableFloatStateOf(0f) }
@@ -327,6 +342,7 @@ fun VideoPlayerScreen(
     BackHandler {
         when {
             showMoreSheet -> showMoreSheet = false
+            showBookmarksDialog -> showBookmarksDialog = false
             showSpeedSheet -> showSpeedSheet = false
             showSubtitleSheet -> showSubtitleSheet = false
             showAudioTrackSheet -> showAudioTrackSheet = false
@@ -410,11 +426,24 @@ fun VideoPlayerScreen(
             hudType == GestureHudType.ZOOM ||
             hudType == GestureHudType.NEXT_PREV ||
             hudType == GestureHudType.ASPECT ||
-            hudType == GestureHudType.SPEED_STEP ||
             hudType == GestureHudType.MUTE
         ) {
             delay(800L)
             hudType = GestureHudType.NONE
+        }
+    }
+
+    LaunchedEffect(topHintText, topHintTick) {
+        if (topHintText != null) {
+            delay(1000L)
+            topHintText = null
+        }
+    }
+
+    LaunchedEffect(showScreenshotFlash) {
+        if (showScreenshotFlash) {
+            delay(220L)
+            showScreenshotFlash = false
         }
     }
 
@@ -591,6 +620,7 @@ fun VideoPlayerScreen(
                 tripleTapEnabled = tripleTapEnabled,
                 twoFingerSpeedEnabled = twoFingerSpeedEnabled,
                 twoFingerMuteEnabled = twoFingerMuteEnabled,
+                swipeDownMinimizeEnabled = swipeDownMinimizeEnabled,
                 gestureSensitivity = gestureSensitivity,
                 currentZoomScale = zoomScale,
                 onToggleControls = { controlsVisible = !controlsVisible },
@@ -648,10 +678,16 @@ fun VideoPlayerScreen(
                     hudType = GestureHudType.NEXT_PREV
                     hudTriggerTick++
                 },
+                onSwipeDownMinimize = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        onEnterPip()
+                    } else {
+                        onOpenFloatingPopup()
+                    }
+                },
                 onTwoFingerSpeedHud = { speed ->
-                    quickHudLabel = "%.2fx Speed".format(speed)
-                    hudType = GestureHudType.SPEED_STEP
-                    hudTriggerTick++
+                    topHintText = "${formatSpeedLabel(speed)} Speed"
+                    topHintTick++
                 },
                 onTwoFingerDoubleTapMute = {
                     val willMute = !playbackState.isMuted
@@ -687,10 +723,14 @@ fun VideoPlayerScreen(
                     }
                 },
                 onGestureEnded = {
-                    if (hudType == GestureHudType.HOLD_FAST) {
-                        hudType = GestureHudType.NONE
-                    } else if (hudType != GestureHudType.NONE) {
-                        hudTriggerTick++
+                    when (hudType) {
+                        GestureHudType.HOLD_FAST,
+                        GestureHudType.BRIGHTNESS,
+                        GestureHudType.VOLUME,
+                        GestureHudType.SEEK,
+                        -> hudType = GestureHudType.NONE
+                        GestureHudType.NONE -> Unit
+                        else -> hudTriggerTick++
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -760,36 +800,45 @@ fun VideoPlayerScreen(
             )
         }
 
-        // Single thick, rounded horizontal centre indicator for Brightness / Volume (+ Boost) / Seek / Zoom / Screenshot
+        // Shared vertical dead-center indicator for Brightness & Volume (identical 72-75% dark vertical box; only icon & color differ)
         val showPrimaryHud = !inPipMode && hudType != GestureHudType.NONE &&
-            hudType != GestureHudType.DOUBLE_TAP_BACK && hudType != GestureHudType.DOUBLE_TAP_FWD
+            hudType != GestureHudType.DOUBLE_TAP_BACK &&
+            hudType != GestureHudType.DOUBLE_TAP_FWD &&
+            hudType != GestureHudType.SPEED_STEP
+        var lastPrimaryHud by remember { mutableStateOf(GestureHudType.NONE) }
+        androidx.compose.runtime.SideEffect {
+            if (showPrimaryHud) {
+                lastPrimaryHud = hudType
+            }
+        }
+        val activePrimaryHud = if (showPrimaryHud) hudType else lastPrimaryHud
         AnimatedVisibility(
             visible = showPrimaryHud,
-            enter = fadeIn(animationSpec = tween(120)) + scaleIn(
-                initialScale = 0.90f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium,
+            enter = fadeIn(animationSpec = tween(150)),
+            exit = fadeOut(animationSpec = tween(240)),
+            modifier = Modifier
+                .align(
+                    if (activePrimaryHud == GestureHudType.HOLD_FAST) {
+                        Alignment.TopCenter
+                    } else {
+                        Alignment.Center
+                    },
                 ),
-            ),
-            exit = fadeOut(animationSpec = tween(220)) + scaleOut(
-                targetScale = 0.92f,
-                animationSpec = tween(200),
-            ),
-            modifier = Modifier.align(
-                if (hudType == GestureHudType.HOLD_FAST) Alignment.TopCenter else Alignment.Center,
-            ),
         ) {
-            when (hudType) {
+            when (activePrimaryHud) {
                 GestureHudType.BRIGHTNESS -> {
-                    com.example.ui.components.VerticalBrightnessBar(brightness = hudValue)
+                    com.example.ui.components.VerticalBrightnessBar(
+                        brightness = hudValue,
+                        isInteracting = true,
+                    )
                 }
                 GestureHudType.VOLUME -> {
                     val isTurbo = hudVolumePercent > 100
-                    val accent = when {
-                        hudVolumePercent >= 201 -> MaterialTheme.colorScheme.error
-                        isTurbo -> MaterialTheme.colorScheme.secondary
-                        else -> MaterialTheme.colorScheme.primary
+                    val isMutedVol = hudVolumePercent <= 0
+                    val volAccent = when {
+                        isMutedVol || hudVolumePercent >= 201 -> MaterialTheme.colorScheme.error
+                        isTurbo -> Color(0xFFFFB74D)
+                        else -> MaterialTheme.colorScheme.secondary
                     }
                     val safeNorm = if (isTurbo) {
                         com.example.ui.util.safeFraction(hudVolumePercent.toFloat(), 300f)
@@ -798,16 +847,18 @@ fun VideoPlayerScreen(
                     }
                     com.example.ui.components.VerticalCentreLevelBar(
                         icon = when {
+                            isMutedVol -> Icons.AutoMirrored.Rounded.VolumeOff
                             isTurbo -> Icons.Rounded.Bolt
-                            hudVolumePercent <= 0 -> Icons.AutoMirrored.Rounded.VolumeOff
                             else -> Icons.AutoMirrored.Rounded.VolumeUp
                         },
                         fraction = safeNorm,
                         percentText = "${hudVolumePercent.coerceIn(0, 300)}%",
-                        accentColor = accent,
+                        accentColor = volAccent,
                         isBoost = isTurbo,
+                        isInteracting = true,
+                        horizontal = false,
                         boostThresholdFraction = if (isTurbo) 1f / 3f else null,
-                        contentDescription = "Volume ${hudVolumePercent.coerceIn(0, 300)}%",
+                        contentDescription = if (isMutedVol) "Muted" else "Volume ${hudVolumePercent.coerceIn(0, 300)}%",
                     )
                 }
                 GestureHudType.HOLD_FAST -> SpeedOverlayPill(
@@ -884,24 +935,22 @@ fun VideoPlayerScreen(
                 )
                 GestureHudType.NEXT_PREV,
                 GestureHudType.ASPECT,
-                GestureHudType.SPEED_STEP,
                 GestureHudType.MUTE,
                 -> Surface(
-                    color = Color.Black.copy(alpha = 0.82f),
+                    color = Color.Black.copy(alpha = 0.42f),
                     contentColor = Color.White,
-                    shape = RoundedCornerShape(22.dp),
-                    shadowElevation = 8.dp,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.50f)),
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 0.dp,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        val iconVec = when (hudType) {
+                        val iconVec = when (activePrimaryHud) {
                             GestureHudType.NEXT_PREV -> if (quickHudLabel.startsWith("Next")) Icons.Rounded.SkipNext else Icons.Rounded.SkipPrevious
                             GestureHudType.ASPECT -> Icons.Rounded.AspectRatio
-                            GestureHudType.SPEED_STEP -> Icons.Rounded.Speed
                             GestureHudType.MUTE -> if (quickHudLabel == "Muted") Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp
                             else -> Icons.Rounded.AspectRatio
                         }
@@ -909,18 +958,65 @@ fun VideoPlayerScreen(
                             imageVector = iconVec,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                         Text(
                             text = quickHudLabel,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleSmall,
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
                 else -> Unit
             }
+        }
+
+        // Non-blocking tiny top-edge hint for speed changes, bookmarks, and quick status (never blocks video center)
+        AnimatedVisibility(
+            visible = !inPipMode && topHintText != null,
+            enter = fadeIn(tween(140)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .displayCutoutPadding()
+                .statusBarsPadding()
+                .padding(top = 12.dp),
+        ) {
+            Surface(
+                color = Color.Black.copy(alpha = 0.40f),
+                contentColor = Color.White,
+                shape = RoundedCornerShape(14.dp),
+                shadowElevation = 0.dp,
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                modifier = Modifier.testTag("video_top_hint_chip"),
+            ) {
+                Text(
+                    text = topHintText.orEmpty(),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                )
+            }
+        }
+
+        // Short white flash overlay when taking a screenshot
+        val flashAlpha by animateFloatAsState(
+            targetValue = if (showScreenshotFlash) 0.72f else 0f,
+            animationSpec = tween(durationMillis = if (showScreenshotFlash) 40 else 180),
+            label = "screenshot_flash_alpha",
+        )
+        if (flashAlpha > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.White.copy(alpha = flashAlpha)),
+            )
         }
 
         // Error overlay with Retry button
@@ -1139,6 +1235,19 @@ fun VideoPlayerScreen(
                                     modifier = Modifier.size(22.dp),
                                 )
                             }
+                            IconButton(
+                                onClick = { showBookmarksDialog = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("video_bookmark_top_btn"),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.BookmarkAdd,
+                                    contentDescription = "Bookmarks",
+                                    tint = if (bookmarks.isNotEmpty()) MaterialTheme.colorScheme.secondary else Color.White,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
                         }
                         IconButton(
                             onClick = { showMoreSheet = !showMoreSheet },
@@ -1180,7 +1289,7 @@ fun VideoPlayerScreen(
                         )
                         .displayCutoutPadding()
                         .navigationBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 4.dp, vertical = 10.dp),
                 ) {
                     if (abs(zoomScale - 1.0f) > 0.03f) {
                         Row(
@@ -1229,9 +1338,15 @@ fun VideoPlayerScreen(
                         }
                     }
 
+                    val bookmarkPositionsMs = remember(bookmarks) {
+                        bookmarks.map { it.positionMs }
+                    }
                     VideoScrubberLeaf(
                         positionStateFlow = positionStateFlow,
                         fallbackDurationMs = playbackState.durationMs,
+                        abStartMs = playbackState.abStartMs,
+                        abEndMs = playbackState.abEndMs,
+                        bookmarkPositionsMs = bookmarkPositionsMs,
                         onSeekTo = onSeekTo,
                     )
 
@@ -1268,39 +1383,28 @@ fun VideoPlayerScreen(
                                 modifier = Modifier.size(30.dp),
                             )
                         }
-                        Spacer(Modifier.width(10.dp))
                         val activeTheme = com.example.ui.theme.LocalAppTheme.current
-                        val playShape = com.example.ui.theme.themedControlShape(activeTheme)
-                        val isGoldOutline = activeTheme.videoControlStyle == com.example.ui.theme.VideoControlStyle.GOLD_OUTLINE
-                        val isGlassPill = activeTheme.videoControlStyle == com.example.ui.theme.VideoControlStyle.GLASS_PILL
-                        Surface(
-                            onClick = onTogglePlayPause,
-                            shape = playShape,
-                            color = when {
-                                isGoldOutline -> Color.Black.copy(alpha = 0.55f)
-                                isGlassPill -> activeTheme.colors.primary.copy(alpha = 0.85f)
-                                else -> activeTheme.colors.primary
-                            },
-                            border = when {
-                                isGoldOutline -> androidx.compose.foundation.BorderStroke(1.8.dp, activeTheme.accentSecondary)
-                                isGlassPill -> androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
-                                else -> null
-                            },
-                            shadowElevation = 6.dp,
+                        val playInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(60.dp)
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(activeTheme.colors.primary)
+                                .clickable(
+                                    interactionSource = playInteraction,
+                                    indication = ripple(bounded = true, color = Color.White.copy(alpha = 0.25f)),
+                                    onClick = onTogglePlayPause,
+                                )
                                 .testTag("video_play_pause_btn"),
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (playbackState.isPlaying || playbackState.playWhenReady) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = stringResource(R.string.cd_play_pause),
-                                    tint = if (isGoldOutline) activeTheme.accentSecondary else activeTheme.colors.onPrimary,
-                                    modifier = Modifier.size(34.dp),
-                                )
-                            }
+                            Icon(
+                                imageVector = if (playbackState.isPlaying || playbackState.playWhenReady) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = stringResource(R.string.cd_play_pause),
+                                tint = Color.White,
+                                modifier = Modifier.size(30.dp),
+                            )
                         }
-                        Spacer(Modifier.width(10.dp))
                         IconButton(
                             onClick = onNext,
                             modifier = Modifier
@@ -1334,13 +1438,14 @@ fun VideoPlayerScreen(
                                 tint = if (isLandscapeLocked) MaterialTheme.colorScheme.secondary else Color.White,
                             )
                         }
-                        // Playback speed pill (replaces duplicate bottom-right three-dot button)
+                        // Playback speed pill (fixed min width, full single-line text without clipping at 320dp)
                         val speedPillSteps = remember { listOf(1.0f, 1.25f, 1.5f, 2.0f) }
                         val curSpeed = playbackState.playbackSpeed.takeIf { it.isFinite() } ?: 1.0f
                         val isCustomSpeed = abs(curSpeed - 1.0f) > 0.02f
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
+                                .widthIn(min = 58.dp)
                                 .heightIn(min = 48.dp)
                                 .padding(vertical = 8.dp)
                                 .clip(RoundedCornerShape(12.dp))
@@ -1359,16 +1464,18 @@ fun VideoPlayerScreen(
                                             val idx = speedPillSteps.indexOfFirst { abs(it - curSpeed) < 0.06f }
                                             val next = if (idx >= 0) speedPillSteps[(idx + 1) % speedPillSteps.size] else 1.0f
                                             onSetSpeed(next)
+                                            topHintText = "${formatSpeedLabel(next)} Speed"
+                                            topHintTick++
                                         },
                                         onLongPress = { showSpeedSheet = true },
                                     )
                                 }
-                                .padding(horizontal = 10.dp)
+                                .padding(horizontal = 6.dp)
                                 .testTag("video_speed_pill_btn"),
                         ) {
                             Text(
                                 text = formatSpeedLabel(curSpeed),
-                                style = MaterialTheme.typography.labelMedium,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isCustomSpeed) MaterialTheme.colorScheme.onPrimary else Color.White,
                                 maxLines = 1,
@@ -1481,15 +1588,26 @@ fun VideoPlayerScreen(
                     testTag = "more_tile_screenshot",
                 ) {
                     showMoreSheet = false
+                    showScreenshotFlash = true
                     captureVideoScreenshot(
                         context = context,
                         playerView = playerViewRef,
                         videoTitle = playbackState.currentItem?.title ?: "veloplay",
                     ) { msg ->
-                        hudType = GestureHudType.SCREENSHOT
-                        hudTriggerTick++
+                        topHintText = msg
+                        topHintTick++
                         onScreenshotResult(msg)
                     }
+                },
+                MoreGridItem(
+                    icon = Icons.Rounded.BookmarkAdd,
+                    label = "Bookmarks",
+                    badge = if (bookmarks.isNotEmpty()) "${bookmarks.size}" else null,
+                    active = bookmarks.isNotEmpty(),
+                    testTag = "more_tile_bookmark",
+                ) {
+                    showMoreSheet = false
+                    showBookmarksDialog = true
                 },
                 MoreGridItem(
                     icon = Icons.Rounded.Tune,
@@ -1645,6 +1763,21 @@ fun VideoPlayerScreen(
                 }
             }
         }
+    }
+
+    if (showBookmarksDialog) {
+        VideoBookmarksDialog(
+            bookmarks = bookmarks,
+            currentPositionMs = positionStateFlow.value.positionMs.coerceAtLeast(0L),
+            onAddBookmark = { label, posMs ->
+                onAddBookmark(label, posMs)
+                topHintText = "Bookmarked at ${formatDuration(posMs)}"
+                topHintTick++
+            },
+            onSeekTo = onSeekTo,
+            onDeleteBookmark = onDeleteBookmark,
+            onDismiss = { showBookmarksDialog = false },
+        )
     }
 
     if (showSpeedSheet) {
@@ -2225,7 +2358,7 @@ private fun VideoFilterSheet(
             // Brightness
             FilterSliderRow(
                 label = "Brightness",
-                valueText = "%+d%%".format((filters.brightnessAdjust * 100).roundToInt()),
+                valueText = "%+d%%".format((filters.brightnessAdjust * 100).safeRoundToInt(0)),
                 value = filters.brightnessAdjust,
                 valueRange = -0.5f..0.5f,
                 onValueChange = { v -> onUpdate { it.copy(presetName = "Custom", brightnessAdjust = v) } },
@@ -2234,7 +2367,7 @@ private fun VideoFilterSheet(
             // Contrast
             FilterSliderRow(
                 label = "Contrast",
-                valueText = "${(filters.contrast * 100).roundToInt()}%",
+                valueText = "${(filters.contrast * 100).safeRoundToInt(100)}%",
                 value = filters.contrast,
                 valueRange = 0.5f..1.8f,
                 onValueChange = { v -> onUpdate { it.copy(presetName = "Custom", contrast = v) } },
@@ -2243,7 +2376,7 @@ private fun VideoFilterSheet(
             // Saturation
             FilterSliderRow(
                 label = "Saturation",
-                valueText = "${(filters.saturation * 100).roundToInt()}%",
+                valueText = "${(filters.saturation * 100).safeRoundToInt(100)}%",
                 value = filters.saturation,
                 valueRange = 0f..2.0f,
                 onValueChange = { v -> onUpdate { it.copy(presetName = "Custom", saturation = v) } },
@@ -2443,12 +2576,12 @@ private fun SubtitleControlSheet(
             Spacer(Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
                 Text("Text Size", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                Text("${playbackState.subtitleSettings.fontSizeSp.roundToInt()} sp", style = MaterialTheme.typography.labelSmall)
+                Text("${playbackState.subtitleSettings.fontSizeSp.safeRoundToInt(16)} sp", style = MaterialTheme.typography.labelSmall)
             }
             Slider(value = playbackState.subtitleSettings.fontSizeSp, onValueChange = onSizeChange, valueRange = 12f..32f)
             Row(modifier = Modifier.fillMaxWidth()) {
                 Text("Background Opacity", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                Text("${(playbackState.subtitleSettings.bgOpacity * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+                Text("${(playbackState.subtitleSettings.bgOpacity * 100).safeRoundToInt(60)}%", style = MaterialTheme.typography.labelSmall)
             }
             Slider(value = playbackState.subtitleSettings.bgOpacity, onValueChange = onOpacityChange, valueRange = 0f..0.95f)
             Spacer(Modifier.height(6.dp))
@@ -2475,6 +2608,9 @@ private fun SubtitleControlSheet(
 private fun VideoScrubberLeaf(
     positionStateFlow: StateFlow<PlaybackPositionState>,
     fallbackDurationMs: Long,
+    abStartMs: Long? = null,
+    abEndMs: Long? = null,
+    bookmarkPositionsMs: List<Long> = emptyList(),
     onSeekTo: (Long) -> Unit,
 ) {
     val posState by positionStateFlow.collectAsStateWithLifecycle()
@@ -2485,6 +2621,9 @@ private fun VideoScrubberLeaf(
         bufferedFraction = posState.bufferedFraction,
         labelColor = Color.White,
         trackColorOverride = Color.White.copy(alpha = 0.24f),
+        abStartMs = abStartMs,
+        abEndMs = abEndMs,
+        bookmarkPositionsMs = bookmarkPositionsMs,
         onSeekTo = onSeekTo,
         modifier = Modifier
             .fillMaxWidth()

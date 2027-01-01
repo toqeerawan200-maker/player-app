@@ -122,6 +122,9 @@ class SettingsStore(private val context: Context) {
         val GESTURE_TRIPLE_TAP_ENABLED = booleanPreferencesKey("gesture_triple_tap_enabled")
         val GESTURE_TWO_FINGER_SPEED_ENABLED = booleanPreferencesKey("gesture_two_finger_speed_enabled")
         val GESTURE_TWO_FINGER_MUTE_ENABLED = booleanPreferencesKey("gesture_two_finger_mute_enabled")
+        val GESTURE_SWIPE_DOWN_MINIMIZE_ENABLED = booleanPreferencesKey("gesture_swipe_down_minimize_enabled")
+        val GESTURE_AUDIO_SWIPE_ENABLED = booleanPreferencesKey("gesture_audio_swipe_enabled")
+        val GESTURE_AUDIO_LONG_PRESS_QUEUE_ENABLED = booleanPreferencesKey("gesture_audio_long_press_queue_enabled")
         val GESTURE_SENSITIVITY = floatPreferencesKey("gesture_sensitivity")
         val REMEMBER_BRIGHTNESS = booleanPreferencesKey("remember_brightness")
         val SAVED_BRIGHTNESS = floatPreferencesKey("saved_brightness")
@@ -130,6 +133,14 @@ class SettingsStore(private val context: Context) {
         val THEME_FOLLOW_SYSTEM = booleanPreferencesKey("theme_follow_system_light_dark")
         val AUTO_ISLAMIC_THEME = booleanPreferencesKey("auto_islamic_theme_enabled")
         val DISMISSED_ISLAMIC_SUGGESTION = stringPreferencesKey("dismissed_islamic_suggestion_key")
+        val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
+        val APP_LOCK_BIOMETRIC_ENABLED = booleanPreferencesKey("app_lock_biometric_enabled")
+        val APP_LOCK_PIN_HASH = stringPreferencesKey("app_lock_pin_hash")
+        val APP_LOCK_PIN_SALT = stringPreferencesKey("app_lock_pin_salt")
+        val APP_LOCK_WRONG_ATTEMPTS = intPreferencesKey("app_lock_wrong_attempts")
+        val APP_LOCK_LOCKOUT_UNTIL_MS = longPreferencesKey("app_lock_lockout_until_ms")
+        val APP_FLAG_SECURE_ENABLED = booleanPreferencesKey("app_flag_secure_enabled")
+        val HISTORY_ENABLED = booleanPreferencesKey("history_enabled")
     }
 
     val themeMode: Flow<ThemeMode> = context.veloDataStore.data.map { prefs ->
@@ -267,6 +278,9 @@ class SettingsStore(private val context: Context) {
             gestureTripleTapEnabled = prefs[Keys.GESTURE_TRIPLE_TAP_ENABLED] ?: true,
             gestureTwoFingerSpeedEnabled = prefs[Keys.GESTURE_TWO_FINGER_SPEED_ENABLED] ?: true,
             gestureTwoFingerMuteEnabled = prefs[Keys.GESTURE_TWO_FINGER_MUTE_ENABLED] ?: true,
+            gestureSwipeDownMinimizeEnabled = prefs[Keys.GESTURE_SWIPE_DOWN_MINIMIZE_ENABLED] ?: true,
+            gestureAudioSwipeEnabled = prefs[Keys.GESTURE_AUDIO_SWIPE_ENABLED] ?: true,
+            gestureAudioLongPressQueueEnabled = prefs[Keys.GESTURE_AUDIO_LONG_PRESS_QUEUE_ENABLED] ?: true,
             gestureSensitivity = (prefs[Keys.GESTURE_SENSITIVITY] ?: 1.0f).coerceIn(0.5f, 2.0f),
             rememberBrightness = prefs[Keys.REMEMBER_BRIGHTNESS] ?: false,
             savedBrightness = prefs[Keys.SAVED_BRIGHTNESS] ?: -1f,
@@ -274,7 +288,18 @@ class SettingsStore(private val context: Context) {
             themeFollowSystemLightDark = prefs[Keys.THEME_FOLLOW_SYSTEM] ?: false,
             autoIslamicThemeEnabled = prefs[Keys.AUTO_ISLAMIC_THEME] ?: false,
             dismissedIslamicSuggestionKey = prefs[Keys.DISMISSED_ISLAMIC_SUGGESTION] ?: "",
+            appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
+            appFlagSecureEnabled = prefs[Keys.APP_FLAG_SECURE_ENABLED] ?: false,
+            historyEnabled = prefs[Keys.HISTORY_ENABLED] ?: true,
         )
+    }
+
+    val hasAppLockPin: Flow<Boolean> = context.veloDataStore.data.map { prefs ->
+        !prefs[Keys.APP_LOCK_PIN_HASH].isNullOrBlank()
+    }
+
+    val appLockBiometricEnabled: Flow<Boolean> = context.veloDataStore.data.map { prefs ->
+        prefs[Keys.APP_LOCK_BIOMETRIC_ENABLED] ?: true
     }
 
     val hasVaultPin: Flow<Boolean> = context.veloDataStore.data.map { prefs ->
@@ -766,6 +791,18 @@ class SettingsStore(private val context: Context) {
         context.veloDataStore.edit { it[Keys.GESTURE_TWO_FINGER_MUTE_ENABLED] = enabled }
     }
 
+    suspend fun setGestureSwipeDownMinimizeEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.GESTURE_SWIPE_DOWN_MINIMIZE_ENABLED] = enabled }
+    }
+
+    suspend fun setGestureAudioSwipeEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.GESTURE_AUDIO_SWIPE_ENABLED] = enabled }
+    }
+
+    suspend fun setGestureAudioLongPressQueueEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.GESTURE_AUDIO_LONG_PRESS_QUEUE_ENABLED] = enabled }
+    }
+
     suspend fun setGestureSensitivity(sensitivity: Float) {
         context.veloDataStore.edit { it[Keys.GESTURE_SENSITIVITY] = sensitivity.coerceIn(0.5f, 2.0f) }
     }
@@ -829,11 +866,87 @@ class SettingsStore(private val context: Context) {
         context.veloDataStore.edit { it[Keys.AUTO_RESUME_HEADSET] = enabled }
     }
 
+    suspend fun setAppLockEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.APP_LOCK_ENABLED] = enabled }
+    }
+
+    suspend fun setAppLockBiometricEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.APP_LOCK_BIOMETRIC_ENABLED] = enabled }
+    }
+
+    suspend fun setAppFlagSecureEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.APP_FLAG_SECURE_ENABLED] = enabled }
+    }
+
+    suspend fun setHistoryEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.HISTORY_ENABLED] = enabled }
+    }
+
+    suspend fun setAppLockPin(pin: String) {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val saltB64 = Base64.encodeToString(salt, Base64.NO_WRAP)
+        val hash = hashAppLockPin(pin, salt)
+        context.veloDataStore.edit { prefs ->
+            prefs[Keys.APP_LOCK_PIN_SALT] = saltB64
+            prefs[Keys.APP_LOCK_PIN_HASH] = hash
+            prefs[Keys.APP_LOCK_WRONG_ATTEMPTS] = 0
+            prefs[Keys.APP_LOCK_LOCKOUT_UNTIL_MS] = 0L
+        }
+    }
+
+    suspend fun verifyAppLockPin(pin: String): Boolean {
+        val prefs = context.veloDataStore.data.first()
+        val now = System.currentTimeMillis()
+        val lockoutUntil = prefs[Keys.APP_LOCK_LOCKOUT_UNTIL_MS] ?: 0L
+        if (now < lockoutUntil) return false
+
+        val saltB64 = prefs[Keys.APP_LOCK_PIN_SALT] ?: return false
+        val expectedHash = prefs[Keys.APP_LOCK_PIN_HASH] ?: return false
+        val salt = runCatching { Base64.decode(saltB64, Base64.NO_WRAP) }.getOrNull() ?: return false
+        val actualHash = hashAppLockPin(pin, salt)
+        val ok = MessageDigest.isEqual(actualHash.toByteArray(), expectedHash.toByteArray())
+        context.veloDataStore.edit { p ->
+            if (ok) {
+                p[Keys.APP_LOCK_WRONG_ATTEMPTS] = 0
+                p[Keys.APP_LOCK_LOCKOUT_UNTIL_MS] = 0L
+            } else {
+                val attempts = (p[Keys.APP_LOCK_WRONG_ATTEMPTS] ?: 0) + 1
+                p[Keys.APP_LOCK_WRONG_ATTEMPTS] = attempts
+                if (attempts >= 5) {
+                    val multiplier = (1 shl ((attempts - 5).coerceAtMost(3)))
+                    val lockoutMs = (30_000L * multiplier).coerceAtMost(300_000L)
+                    p[Keys.APP_LOCK_LOCKOUT_UNTIL_MS] = now + lockoutMs
+                }
+            }
+        }
+        return ok
+    }
+
+    suspend fun getAppLockLockoutRemainingMs(): Long {
+        val prefs = context.veloDataStore.data.first()
+        val until = prefs[Keys.APP_LOCK_LOCKOUT_UNTIL_MS] ?: 0L
+        return (until - System.currentTimeMillis()).coerceAtLeast(0L)
+    }
+
+    suspend fun clearAppLockPin() {
+        context.veloDataStore.edit { prefs ->
+            prefs.remove(Keys.APP_LOCK_PIN_HASH)
+            prefs.remove(Keys.APP_LOCK_PIN_SALT)
+            prefs[Keys.APP_LOCK_ENABLED] = false
+            prefs[Keys.APP_LOCK_WRONG_ATTEMPTS] = 0
+            prefs[Keys.APP_LOCK_LOCKOUT_UNTIL_MS] = 0L
+        }
+    }
+
     suspend fun resetSettingsToDefaults() {
         context.veloDataStore.edit { prefs ->
             val pinHash = prefs[Keys.VAULT_PIN_HASH]
             val pinSalt = prefs[Keys.VAULT_PIN_SALT]
             val bio = prefs[Keys.VAULT_BIOMETRIC_ENABLED]
+            val appLockEnabled = prefs[Keys.APP_LOCK_ENABLED]
+            val appLockHash = prefs[Keys.APP_LOCK_PIN_HASH]
+            val appLockSalt = prefs[Keys.APP_LOCK_PIN_SALT]
+            val appLockBio = prefs[Keys.APP_LOCK_BIOMETRIC_ENABLED]
             val lastOk = prefs[Keys.LAST_SUCCESSFUL_PLAYBACK_MS]
             prefs.clear()
             if (pinHash != null && pinSalt != null) {
@@ -841,6 +954,12 @@ class SettingsStore(private val context: Context) {
                 prefs[Keys.VAULT_PIN_SALT] = pinSalt
             }
             if (bio != null) prefs[Keys.VAULT_BIOMETRIC_ENABLED] = bio
+            if (appLockHash != null && appLockSalt != null) {
+                prefs[Keys.APP_LOCK_PIN_HASH] = appLockHash
+                prefs[Keys.APP_LOCK_PIN_SALT] = appLockSalt
+                if (appLockEnabled != null) prefs[Keys.APP_LOCK_ENABLED] = appLockEnabled
+            }
+            if (appLockBio != null) prefs[Keys.APP_LOCK_BIOMETRIC_ENABLED] = appLockBio
             if (lastOk != null) prefs[Keys.LAST_SUCCESSFUL_PLAYBACK_MS] = lastOk
         }
     }
@@ -850,5 +969,15 @@ class SettingsStore(private val context: Context) {
         md.update(salt)
         val digest = md.digest(pin.toByteArray(Charsets.UTF_8))
         return Base64.encodeToString(digest, Base64.NO_WRAP)
+    }
+
+    private fun hashAppLockPin(pin: String, salt: ByteArray): String {
+        return runCatching {
+            val spec = javax.crypto.spec.PBEKeySpec(pin.toCharArray(), salt, 12_000, 256)
+            val skf = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            Base64.encodeToString(skf.generateSecret(spec).encoded, Base64.NO_WRAP)
+        }.getOrElse {
+            hashPin(pin, salt)
+        }
     }
 }

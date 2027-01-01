@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- Exclude Keystore-bound encrypted vault files from automatic cloud backup -->
+    <!-- Exclude Keystore-bound encrypted vault files, local settings/PIN hashes, and Room DB (history/bookmarks) from cloud backup -->
     <exclude domain="file" path="vault" />
     <exclude domain="file" path="vault/" />
+    <exclude domain="file" path="datastore" />
+    <exclude domain="file" path="datastore/" />
+    <exclude domain="database" path="." />
 </full-backup-content>

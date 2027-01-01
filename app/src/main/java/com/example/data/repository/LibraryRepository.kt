@@ -99,6 +99,8 @@ class LibraryRepository(
     val visualizerStyle: Flow<VisualizerStyle> = settings.visualizerStyle
     val visualizerSensitivity: Flow<Float> = settings.visualizerSensitivity
     val playbackPreferences: Flow<PlaybackPreferences> = settings.playbackPreferences
+    val hasAppLockPin: Flow<Boolean> = settings.hasAppLockPin
+    val appLockBiometricEnabled: Flow<Boolean> = settings.appLockBiometricEnabled
     val hasVaultPin: Flow<Boolean> = settings.hasVaultPin
     val vaultBiometricEnabled: Flow<Boolean> = settings.vaultBiometricEnabled
     val vaultFlagSecureEnabled: Flow<Boolean> = settings.vaultFlagSecureEnabled
@@ -230,6 +232,14 @@ class LibraryRepository(
     suspend fun addSafTreeUri(uriString: String) = settings.addSafTreeUri(uriString)
     suspend fun removeSafTreeUri(uriString: String) = settings.removeSafTreeUri(uriString)
     suspend fun resetSettingsToDefaults() = settings.resetSettingsToDefaults()
+    suspend fun setAppLockEnabled(enabled: Boolean) = settings.setAppLockEnabled(enabled)
+    suspend fun setAppLockBiometricEnabled(enabled: Boolean) = settings.setAppLockBiometricEnabled(enabled)
+    suspend fun setAppLockPin(pin: String) = settings.setAppLockPin(pin)
+    suspend fun verifyAppLockPin(pin: String): Boolean = settings.verifyAppLockPin(pin)
+    suspend fun getAppLockLockoutRemainingMs(): Long = settings.getAppLockLockoutRemainingMs()
+    suspend fun clearAppLockPin() = settings.clearAppLockPin()
+    suspend fun setAppFlagSecureEnabled(enabled: Boolean) = settings.setAppFlagSecureEnabled(enabled)
+    suspend fun setHistoryEnabled(enabled: Boolean) = settings.setHistoryEnabled(enabled)
     suspend fun setSubtitleScale(sizeSp: Float) = settings.setSubtitleScale(sizeSp)
     suspend fun setSubtitleBgOpacity(opacity: Float) = settings.setSubtitleBgOpacity(opacity)
     suspend fun setSubtitleTextColorArgb(argb: Long) = settings.setSubtitleTextColorArgb(argb)
@@ -268,6 +278,9 @@ class LibraryRepository(
     suspend fun setGestureTripleTapEnabled(enabled: Boolean) = settings.setGestureTripleTapEnabled(enabled)
     suspend fun setGestureTwoFingerSpeedEnabled(enabled: Boolean) = settings.setGestureTwoFingerSpeedEnabled(enabled)
     suspend fun setGestureTwoFingerMuteEnabled(enabled: Boolean) = settings.setGestureTwoFingerMuteEnabled(enabled)
+    suspend fun setGestureSwipeDownMinimizeEnabled(enabled: Boolean) = settings.setGestureSwipeDownMinimizeEnabled(enabled)
+    suspend fun setGestureAudioSwipeEnabled(enabled: Boolean) = settings.setGestureAudioSwipeEnabled(enabled)
+    suspend fun setGestureAudioLongPressQueueEnabled(enabled: Boolean) = settings.setGestureAudioLongPressQueueEnabled(enabled)
     suspend fun setGestureSensitivity(sensitivity: Float) = settings.setGestureSensitivity(sensitivity)
     suspend fun setRememberBrightness(enabled: Boolean) = settings.setRememberBrightness(enabled)
     suspend fun setSavedBrightness(brightness: Float) = settings.setSavedBrightness(brightness)
@@ -342,6 +355,7 @@ class LibraryRepository(
         )
     }
     suspend fun clearHistory() = dao.clearHistory()
+    suspend fun clearStreamHistory() = dao.clearStreamHistory()
 
     // Network Stream History
     suspend fun recordStreamHistory(url: String, title: String) {

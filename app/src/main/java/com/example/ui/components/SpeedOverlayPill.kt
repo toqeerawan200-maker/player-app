@@ -125,7 +125,7 @@ fun SpeedOverlayPill(
 }
 
 fun formatSpeedLabel(speed: Float): String {
-    val clean = speed.coerceIn(0.25f, 4.0f)
+    val clean = (if (speed.isFinite()) speed else 1f).coerceIn(0.25f, 4.0f)
     return if (abs(clean - clean.toInt().toFloat()) < 0.01f) {
         "${clean.toInt()}x"
     } else {

@@ -320,3 +320,261 @@ private fun KeypadButton(label: String, onClick: () -> Unit) {
         }
     }
 }
+
+/**
+ * Bilingual (English + Urdu) safety dialog shown after verifying current PIN/biometric
+ * before removing the Vault PIN. Never lets the user delete the key while encrypted files remain.
+ */
+@Composable
+fun VaultRemovePinSafetyDialog(
+    encryptedFileCount: Int,
+    hasPersistedData: Boolean,
+    isBusy: Boolean,
+    progressFraction: Float,
+    progressLabel: String,
+    errorText: String?,
+    onRestoreAllAndRemovePin: () -> Unit,
+    onExportBackupAndRemovePin: () -> Unit,
+    onConfirmEmptyRemovePin: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val hasFiles = encryptedFileCount > 0 || hasPersistedData
+    val safeProgress = if (progressFraction.isFinite()) progressFraction.coerceIn(0f, 1f) else 0f
+
+    AlertDialog(
+        onDismissRequest = { if (!isBusy) onDismiss() },
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+            )
+        },
+        title = {
+            Text(
+                text = if (hasFiles) "Protect Vault Files Before Removing PIN" else "Remove Vault PIN?",
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (hasFiles) {
+                    Text(
+                        text = if (encryptedFileCount > 0) {
+                            "Your Vault currently holds $encryptedFileCount encrypted file(s). Removing the PIN never deletes your encryption key while files exist, so you must first restore all files to the public library or export an encrypted backup."
+                        } else {
+                            "Encrypted Vault data exists on this device. Please restore your files or export an encrypted backup before removing the PIN so nothing becomes unreachable."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "خبردار: آپ کے والٹ میں انکرپٹڈ فائلیں محفوظ ہیں۔ پن ہٹانے سے پہلے تمام فائلیں لائبریری میں واپس لائیں یا انکرپٹڈ بیک اپ محفوظ کریں۔ انکرپٹڈ فائلیں موجود ہوتے ہوئے خفیہ کلید کبھی حذف نہیں کی جاتی۔",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Text(
+                        text = "Your Vault is empty. Remove the PIN lock? You can set a new PIN anytime later.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "آپ کا والٹ خالی ہے۔ کیا آپ پن لاک ہٹانا چاہتے ہیں؟ آپ بعد میں کبھی بھی نیا پن لگا سکتے ہیں۔",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                if (isBusy) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = progressLabel.ifBlank { "Working..." },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { safeProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                    )
+                }
+
+                if (!errorText.isNullOrBlank()) {
+                    Text(
+                        text = errorText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+
+                if (hasFiles && !isBusy) {
+                    Spacer(Modifier.height(4.dp))
+                    Button(
+                        onClick = onRestoreAllAndRemovePin,
+                        enabled = encryptedFileCount > 0,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("vault_remove_restore_all_btn"),
+                    ) {
+                        Text(
+                            text = "Restore all files & remove PIN",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onExportBackupAndRemovePin,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("vault_remove_backup_btn"),
+                    ) {
+                        Text(
+                            text = "Export backup & remove PIN",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (!hasFiles && !isBusy) {
+                Button(
+                    onClick = onConfirmEmptyRemovePin,
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.testTag("vault_remove_empty_confirm_btn"),
+                ) {
+                    Text("Remove PIN", fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isBusy,
+            ) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+/**
+ * Shown when encrypted Vault files exist on disk without an active PIN (for example after
+ * clearing PIN or interrupted state), preventing silent lockout.
+ */
+@Composable
+fun VaultMissingPinRecoveryDialog(
+    encryptedFileCount: Int,
+    isBusy: Boolean,
+    progressFraction: Float,
+    progressLabel: String,
+    errorText: String?,
+    onSetNewPin: () -> Unit,
+    onRestoreAllFiles: () -> Unit,
+    onExportBackup: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val safeProgress = if (progressFraction.isFinite()) progressFraction.coerceIn(0f, 1f) else 0f
+    AlertDialog(
+        onDismissRequest = { if (!isBusy) onDismiss() },
+        icon = { Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.primary) },
+        title = {
+            Text(
+                text = "Vault Recovery Required",
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = if (encryptedFileCount > 0) {
+                        "Encrypted Vault data ($encryptedFileCount item(s)) was found without a PIN lock. Choose how to protect or recover your files:"
+                    } else {
+                        "Encrypted Vault data was found without a PIN lock. Set a new PIN, restore your files, or export a backup:"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "والٹ میں انکرپٹڈ فائلیں موجود ہیں لیکن کوئی پن سیٹ نہیں ہے۔ اپنی فائلیں محفوظ رکھنے کے لیے نیا پن لگائیں، لائبریری میں واپس لائیں، یا بیک اپ بنائیں۔",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (isBusy) {
+                    Text(
+                        text = progressLabel.ifBlank { "Restoring..." },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { safeProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                    )
+                }
+                if (!errorText.isNullOrBlank()) {
+                    Text(
+                        text = errorText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (!isBusy) {
+                    Button(
+                        onClick = onSetNewPin,
+                        modifier = Modifier.fillMaxWidth().testTag("vault_recovery_set_pin_btn"),
+                    ) {
+                        Text("Set a new PIN", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = onRestoreAllFiles,
+                        enabled = encryptedFileCount > 0,
+                        modifier = Modifier.fillMaxWidth().testTag("vault_recovery_restore_btn"),
+                    ) {
+                        Text("Restore all files to library", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = onExportBackup,
+                        modifier = Modifier.fillMaxWidth().testTag("vault_recovery_backup_btn"),
+                    ) {
+                        Text("Export encrypted backup", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isBusy) {
+                Text("Close")
+            }
+        },
+    )
+}
+

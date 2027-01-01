@@ -154,6 +154,7 @@ fun EncryptedVaultView(
     onShowMessage: (String) -> Unit,
     onSetPickingFiles: (Boolean) -> Unit,
     applyFlagSecure: Boolean = false,
+    keepSecureOnDispose: Boolean = false,
     errorMessage: String? = null,
     onRetryLoad: () -> Unit = {},
     onBack: (() -> Unit)? = null,
@@ -163,17 +164,19 @@ fun EncryptedVaultView(
     val scope = rememberCoroutineScope()
     val theme = LocalAppTheme.current
 
-    // Apply FLAG_SECURE strictly while this Vault screen is visible and the user enabled the setting.
-    // Always clear on dispose so leaving Vault never turns preview/other screens black.
-    DisposableEffect(context, applyFlagSecure) {
+    // Apply FLAG_SECURE automatically while Vault is visible.
+    // Clear on dispose unless app-wide Hide Screen in Recents is enabled.
+    DisposableEffect(context, applyFlagSecure, keepSecureOnDispose) {
         val window = context.findHostActivity()?.window
         if (applyFlagSecure && window != null) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        } else {
+        } else if (!keepSecureOnDispose) {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
         onDispose {
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            if (!keepSecureOnDispose) {
+                window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
         }
     }
 

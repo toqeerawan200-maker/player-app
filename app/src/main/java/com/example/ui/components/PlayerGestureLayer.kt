@@ -68,6 +68,7 @@ fun PlayerGestureLayer(
     tripleTapEnabled: Boolean = true,
     twoFingerSpeedEnabled: Boolean = true,
     twoFingerMuteEnabled: Boolean = true,
+    swipeDownMinimizeEnabled: Boolean = true,
     gestureSensitivity: Float = 1.0f,
     currentZoomScale: Float = 1.0f,
     onToggleControls: () -> Unit,
@@ -84,6 +85,7 @@ fun PlayerGestureLayer(
     onTripleTapSideHud: (isForward: Boolean) -> Unit = {},
     onTripleTapCenterAspect: () -> Unit = {},
     onCenterSwipeNextPrev: (isNext: Boolean) -> Unit = {},
+    onSwipeDownMinimize: () -> Unit = {},
     onTwoFingerSpeedHud: (speed: Float) -> Unit = {},
     onTwoFingerDoubleTapMute: () -> Unit = {},
     onHoldSpeedHud: (activeSpeed: Float) -> Unit,
@@ -124,6 +126,7 @@ fun PlayerGestureLayer(
     val ttEnabled by rememberUpdatedState(tripleTapEnabled)
     val tfSpeedEnabled by rememberUpdatedState(twoFingerSpeedEnabled)
     val tfMuteEnabled by rememberUpdatedState(twoFingerMuteEnabled)
+    val sdMinimizeEnabled by rememberUpdatedState(swipeDownMinimizeEnabled)
     val sensitivity by rememberUpdatedState(gestureSensitivity.coerceIn(0.5f, 2.0f))
     val zoomScaleState by rememberUpdatedState(currentZoomScale)
     val leftExclusionState by rememberUpdatedState(leftEdgeExclusionPx)
@@ -143,6 +146,7 @@ fun PlayerGestureLayer(
     val cbTripleTapSideHud by rememberUpdatedState(onTripleTapSideHud)
     val cbTripleTapCenterAspect by rememberUpdatedState(onTripleTapCenterAspect)
     val cbCenterSwipeNextPrev by rememberUpdatedState(onCenterSwipeNextPrev)
+    val cbSwipeDownMinimize by rememberUpdatedState(onSwipeDownMinimize)
     val cbTwoFingerSpeedHud by rememberUpdatedState(onTwoFingerSpeedHud)
     val cbTwoFingerDoubleTapMute by rememberUpdatedState(onTwoFingerDoubleTapMute)
     val cbHoldSpeedHud by rememberUpdatedState(onHoldSpeedHud)
@@ -239,7 +243,10 @@ fun PlayerGestureLayer(
                             val safeW = (widthPx - leftEdge - rightEdge).coerceAtLeast(1f)
                             val relX = ((startX - leftEdge) / safeW).coerceIn(0f, 1f)
                             when {
-                                relX in 0.42f..0.58f -> if (csEnabled) InternalGestureMode.CENTER_SWIPE else InternalGestureMode.UNDECIDED
+                                relX in 0.42f..0.58f -> {
+                                    if (csEnabled || sdMinimizeEnabled) InternalGestureMode.CENTER_SWIPE
+                                    else InternalGestureMode.UNDECIDED
+                                }
                                 startX < safeMidX -> if (brEnabled) InternalGestureMode.BRIGHTNESS else InternalGestureMode.UNDECIDED
                                 else -> if (volEnabled) InternalGestureMode.VOLUME else InternalGestureMode.UNDECIDED
                             }
@@ -571,10 +578,15 @@ fun PlayerGestureLayer(
                         }
                         InternalGestureMode.SEEK -> cbSeekTo(seekPreviewMs)
                         InternalGestureMode.CENTER_SWIPE -> {
-                            val threshold = (heightPx * 0.10f).coerceIn(56f, 140f)
+                            val threshold = ((heightPx * 0.10f) / sensitivity).coerceIn(48f, 160f)
                             if (abs(lastDy) >= threshold && lastDy.isFinite()) {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                cbCenterSwipeNextPrev(lastDy < 0f)
+                                if (lastDy > 0f && sdMinimizeEnabled) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    cbSwipeDownMinimize()
+                                } else if (csEnabled) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    cbCenterSwipeNextPrev(lastDy < 0f)
+                                }
                             }
                         }
                         else -> Unit

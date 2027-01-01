@@ -17,16 +17,20 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,6 +50,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.EditNote
@@ -80,6 +85,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -101,7 +107,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -145,6 +153,11 @@ fun AudioPlayerSheet(
     volumeBoostPercent: Int,
     playerStyle: AudioPlayerStyle,
     doubleTapSeekSec: Int,
+    doubleTapSeekEnabled: Boolean = true,
+    audioSwipeEnabled: Boolean = true,
+    audioLongPressQueueEnabled: Boolean = true,
+    swipeDownMinimizeEnabled: Boolean = true,
+    gestureSensitivity: Float = 1.0f,
     visualizerEnabled: Boolean,
     visualizerStyle: VisualizerStyle,
     visualizerSensitivity: Float,
@@ -172,12 +185,33 @@ fun AudioPlayerSheet(
     onOpenSleepTimer: () -> Unit,
     onSwitchToVideo: () -> Unit,
     onSetSpeed: (Float) -> Unit,
+    bookmarks: List<com.example.data.local.VideoBookmarkEntity> = emptyList(),
+    onAddBookmark: (label: String, posMs: Long) -> Unit = { _, _ -> },
+    onDeleteBookmark: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     RecompDiagnostics.record("AudioPlayerSheet")
     val item = playbackState.currentItem ?: return
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val systemGestureInsets = WindowInsets.systemGestures
+    val edgeMarginPx = remember(density, layoutDirection, systemGestureInsets) {
+        val min32 = with(density) { 32.dp.toPx() }
+        kotlin.math.max(
+            kotlin.math.max(
+                systemGestureInsets.getLeft(density, layoutDirection).toFloat(),
+                systemGestureInsets.getRight(density, layoutDirection).toFloat(),
+            ),
+            min32,
+        )
+    }
+    val curDoubleTapSeekEnabled by rememberUpdatedState(doubleTapSeekEnabled)
+    val curAudioSwipeEnabled by rememberUpdatedState(audioSwipeEnabled)
+    val curAudioLongPressQueueEnabled by rememberUpdatedState(audioLongPressQueueEnabled)
+    val curSwipeDownMinimizeEnabled by rememberUpdatedState(swipeDownMinimizeEnabled)
+    val curSensitivity by rememberUpdatedState(gestureSensitivity.coerceIn(0.5f, 2.0f))
     val activeTheme = LocalAppTheme.current
     val themeDefaultStyle = remember(activeTheme.nowPlayingLayout) {
         when (activeTheme.nowPlayingLayout) {
@@ -192,6 +226,7 @@ fun AudioPlayerSheet(
 
     var showLyricsOverlay by remember(item.uri) { mutableStateOf(false) }
     var showStylePicker by remember { mutableStateOf(false) }
+    var showBookmarksDialog by remember(item.uri) { mutableStateOf(false) }
     var tapBadgeText by remember { mutableStateOf<String?>(null) }
     var tapBadgeIsForward by remember { mutableStateOf(true) }
 
@@ -348,7 +383,7 @@ fun AudioPlayerSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(if (effectivePlayerStyle == AudioPlayerStyle.MINIMAL) 180.dp else 290.dp)
-                    .pointerInput(Unit) {
+                    .pointerInput(edgeMarginPx) {
                         detectTapGestures(
                             onTap = {
                                 if (currentLyricsOpen) {
@@ -358,8 +393,11 @@ fun AudioPlayerSheet(
                                 }
                             },
                             onDoubleTap = { offset ->
+                                val w = size.width.toFloat().coerceAtLeast(1f)
+                                val edge = edgeMarginPx.coerceAtMost(w * 0.2f)
+                                if (!curDoubleTapSeekEnabled || offset.x < edge || offset.x > w - edge) return@detectTapGestures
                                 val deltaMs = currentSeekSec * 1000L
-                                if (offset.x < size.width / 2f) {
+                                if (offset.x < w / 2f) {
                                     onSeekBy(-deltaMs)
                                     tapBadgeIsForward = false
                                     tapBadgeText = "$currentSeekSec"
@@ -369,31 +407,38 @@ fun AudioPlayerSheet(
                                     tapBadgeText = "$currentSeekSec"
                                 }
                             },
-                            onLongPress = {
+                            onLongPress = { offset ->
+                                val w = size.width.toFloat().coerceAtLeast(1f)
+                                val edge = edgeMarginPx.coerceAtMost(w * 0.2f)
+                                if (!curAudioLongPressQueueEnabled || offset.x < edge || offset.x > w - edge) return@detectTapGestures
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onOpenQueue()
                             },
                         )
                     }
-                    .pointerInput(Unit) {
+                    .pointerInput(edgeMarginPx) {
                         var totalDx = 0f
                         var totalDy = 0f
-                        var handled = false
+                        var startedInEdge = false
                         detectDragGestures(
-                            onDragStart = {
+                            onDragStart = { startOffset ->
                                 totalDx = 0f
                                 totalDy = 0f
-                                handled = false
+                                val w = size.width.toFloat().coerceAtLeast(1f)
+                                val edge = edgeMarginPx.coerceAtMost(w * 0.2f)
+                                startedInEdge = startOffset.x < edge || startOffset.x > w - edge
                             },
                             onDragEnd = {
-                                if (!handled) {
+                                if (!startedInEdge) {
+                                    val downThresh = (140f / curSensitivity).coerceIn(72f, 220f)
+                                    val horizThresh = (120f / curSensitivity).coerceIn(64f, 200f)
                                     when {
-                                        totalDy > 140f && abs(totalDy) > abs(totalDx) -> onClose()
-                                        totalDx < -120f && abs(totalDx) > abs(totalDy) -> {
+                                        curSwipeDownMinimizeEnabled && totalDy > downThresh && abs(totalDy) > abs(totalDx) -> onClose()
+                                        curAudioSwipeEnabled && totalDx < -horizThresh && abs(totalDx) > abs(totalDy) -> {
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             onNext()
                                         }
-                                        totalDx > 120f && abs(totalDx) > abs(totalDy) -> {
+                                        curAudioSwipeEnabled && totalDx > horizThresh && abs(totalDx) > abs(totalDy) -> {
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             onPrevious()
                                         }
@@ -403,12 +448,14 @@ fun AudioPlayerSheet(
                             onDragCancel = {
                                 totalDx = 0f
                                 totalDy = 0f
-                                handled = false
+                                startedInEdge = false
                             },
                             onDrag = { change, dragAmount ->
-                                change.consume()
-                                totalDx += dragAmount.x
-                                totalDy += dragAmount.y
+                                if (!startedInEdge) {
+                                    change.consume()
+                                    totalDx += dragAmount.x
+                                    totalDy += dragAmount.y
+                                }
                             },
                         )
                     },
@@ -711,11 +758,13 @@ fun AudioPlayerSheet(
             Spacer(Modifier.height(10.dp))
 
             // Isolated leaf Progress Slider so position ticks never recompose the sheet
+            val bookmarkPositionsMs = remember(bookmarks) { bookmarks.map { it.positionMs } }
             AudioScrubberLeaf(
                 positionStateFlow = positionStateFlow,
                 fallbackDurationMs = playbackState.durationMs,
                 abStartMs = playbackState.abStartMs,
                 abEndMs = playbackState.abEndMs,
+                bookmarkPositionsMs = bookmarkPositionsMs,
                 labelColor = contentTint.copy(alpha = 0.78f),
                 onSeekTo = onSeekTo,
             )
@@ -739,25 +788,26 @@ fun AudioPlayerSheet(
                     Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.cd_previous), tint = contentTint, modifier = Modifier.size(36.dp))
                 }
                 val activeTheme = LocalAppTheme.current
-                val controlShape = themedControlShape(activeTheme)
-                val isOutlinedControl = activeTheme.controlShapeStyle == ControlShapeStyle.OUTLINED
-                Surface(
-                    onClick = onTogglePlayPause,
-                    shape = controlShape,
-                    color = if (isOutlinedControl) Color.Transparent else activeTheme.colors.primary,
-                    border = if (isOutlinedControl) androidx.compose.foundation.BorderStroke(2.dp, activeTheme.colors.primary) else null,
+                val playInteraction = remember { MutableInteractionSource() }
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(72.dp)
+                        .clip(CircleShape)
+                        .background(activeTheme.colors.primary)
+                        .clickable(
+                            interactionSource = playInteraction,
+                            indication = ripple(bounded = true, color = Color.White.copy(alpha = 0.25f)),
+                            onClick = onTogglePlayPause,
+                        )
                         .testTag("audio_play_pause_btn"),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = stringResource(R.string.cd_play_pause),
-                            tint = if (isOutlinedControl) activeTheme.colors.primary else activeTheme.colors.onPrimary,
-                            modifier = Modifier.size(40.dp),
-                        )
-                    }
+                    Icon(
+                        imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(R.string.cd_play_pause),
+                        tint = Color.White,
+                        modifier = Modifier.size(40.dp),
+                    )
                 }
                 IconButton(onClick = onNext, modifier = Modifier.size(56.dp)) {
                     Icon(Icons.Rounded.SkipNext, stringResource(R.string.cd_next), tint = contentTint, modifier = Modifier.size(36.dp))
@@ -836,8 +886,15 @@ fun AudioPlayerSheet(
                         val nextIdx = (speeds.indexOfFirst { abs(it - playbackState.playbackSpeed) < 0.05f } + 1) % speeds.size
                         onSetSpeed(speeds[nextIdx])
                     },
-                    label = { Text("%.2gx".format(playbackState.playbackSpeed), maxLines = 1, softWrap = false) },
+                    label = {
+                        Text(
+                            text = com.example.ui.components.formatSpeedLabel(playbackState.playbackSpeed),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
                     leadingIcon = { Icon(Icons.Rounded.Speed, null, modifier = Modifier.size(16.dp)) },
+                    modifier = Modifier.widthIn(min = 64.dp),
                 )
                 AssistChip(
                     onClick = onOpenSleepTimer,
@@ -849,6 +906,25 @@ fun AudioPlayerSheet(
                     },
                     leadingIcon = { Icon(Icons.Rounded.Bedtime, null, modifier = Modifier.size(16.dp)) },
                 )
+                AssistChip(
+                    onClick = { showBookmarksDialog = true },
+                    label = {
+                        Text(
+                            text = if (bookmarks.isNotEmpty()) "Mark (${bookmarks.size})" else "Bookmark",
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            androidx.compose.material.icons.Icons.Rounded.BookmarkAdd,
+                            null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    modifier = Modifier.testTag("audio_bookmarks_chip"),
+                )
                 if (item.kind == MediaKind.VIDEO) {
                     AssistChip(
                         onClick = onSwitchToVideo,
@@ -859,6 +935,17 @@ fun AudioPlayerSheet(
             }
             Spacer(Modifier.height(6.dp))
         }
+    }
+
+    if (showBookmarksDialog) {
+        VideoBookmarksDialog(
+            bookmarks = bookmarks,
+            currentPositionMs = positionStateFlow.value.positionMs.coerceAtLeast(0L),
+            onAddBookmark = onAddBookmark,
+            onSeekTo = onSeekTo,
+            onDeleteBookmark = onDeleteBookmark,
+            onDismiss = { showBookmarksDialog = false },
+        )
     }
 
     if (showStylePicker) {
@@ -1169,6 +1256,7 @@ private fun AudioScrubberLeaf(
     fallbackDurationMs: Long,
     abStartMs: Long?,
     abEndMs: Long?,
+    bookmarkPositionsMs: List<Long> = emptyList(),
     labelColor: Color,
     onSeekTo: (Long) -> Unit,
 ) {
@@ -1181,6 +1269,7 @@ private fun AudioScrubberLeaf(
         labelColor = labelColor,
         abStartMs = abStartMs,
         abEndMs = abEndMs,
+        bookmarkPositionsMs = bookmarkPositionsMs,
         onSeekTo = onSeekTo,
     )
 }

@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -100,13 +101,13 @@ fun VeloSeekBar(
     val safeBuffered = bufferedFraction.finiteOr(0f).coerceIn(0f, 1f)
 
     val trackHeightDp by animateDpAsState(
-        targetValue = if (isDragging) 10.dp else 6.dp,
-        animationSpec = tween(120),
+        targetValue = if (isDragging) 9.dp else 6.dp,
+        animationSpec = tween(110),
         label = "velo_seek_track_h",
     )
     val thumbDiameterDp by animateDpAsState(
-        targetValue = if (isDragging) 24.dp else 18.dp,
-        animationSpec = tween(120),
+        targetValue = if (isDragging) 23.dp else 17.dp,
+        animationSpec = tween(110),
         label = "velo_seek_thumb_d",
     )
 
@@ -128,11 +129,10 @@ fun VeloSeekBar(
                 softWrap = false,
             )
             if (abStartMs != null) {
-                Spacer(Modifier.weight(1f))
                 val abText = if (abEndMs != null) {
-                    "A ${formatDuration(abStartMs)} → B ${formatDuration(abEndMs)}"
+                    "A ${formatDuration(abStartMs)}–B ${formatDuration(abEndMs)}"
                 } else {
-                    "A ${formatDuration(abStartMs)} → …"
+                    "A ${formatDuration(abStartMs)}–…"
                 }
                 Text(
                     text = abText,
@@ -141,9 +141,15 @@ fun VeloSeekBar(
                     color = markerColor,
                     maxLines = 1,
                     softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+            } else {
+                Spacer(Modifier.weight(1f))
             }
-            Spacer(Modifier.weight(1f))
+            if (abStartMs != null) {
+                Spacer(Modifier.weight(0.01f))
+            }
             Text(
                 text = formatDuration(safeDuration),
                 style = MaterialTheme.typography.labelLarge,
@@ -192,10 +198,10 @@ fun VeloSeekBar(
         ) {
             val density = LocalDensity.current
             val widthPx = with(density) { maxWidth.toPx() }.finiteOr(1f).coerceAtLeast(1f)
-            val bubbleW = 68.dp
-            val bubbleWPx = with(density) { bubbleW.toPx() }.finiteOr(68f)
+            val bubbleW = 72.dp
+            val bubbleWPx = with(density) { bubbleW.toPx() }.finiteOr(72f)
 
-            // Floating time bubble above thumb while dragging
+            // Floating time bubble above thumb while dragging (clears the bold labels row completely)
             androidx.compose.animation.AnimatedVisibility(
                 visible = isDragging && canSeek,
                 enter = fadeIn(tween(90)),
@@ -205,19 +211,20 @@ fun VeloSeekBar(
                     .offset {
                         val center = (displayFraction * widthPx).finiteOr(0f)
                         val left = (center - bubbleWPx * 0.5f).coerceIn(0f, (widthPx - bubbleWPx).coerceAtLeast(0f))
-                        IntOffset(left.safeRoundToInt(0), with(density) { (-34).dp.roundToPx() })
+                        IntOffset(left.safeRoundToInt(0), with(density) { (-56).dp.roundToPx() })
                     },
             ) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color.Black.copy(alpha = 0.86f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xE60B0E14),
                     contentColor = Color.White,
-                    shadowElevation = 6.dp,
+                    shadowElevation = 8.dp,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, activeColor.copy(alpha = 0.65f)),
                     modifier = Modifier.width(bubbleW),
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                     ) {
                         Text(
                             text = formatDuration(displayPosMs),
@@ -309,19 +316,56 @@ fun VeloSeekBar(
 
                 val activeW = (usableW * displayFraction).coerceIn(0f, usableW)
 
-                // Optional A-B loop & bookmark ticks
+                // Highlighted A-B repeat range + pill caps and distinct gold/white bookmark pins
                 if (canSeek) {
+                    if (abStartMs != null && abEndMs != null && abEndMs > abStartMs) {
+                        val ax = padX + usableW * safeFraction(abStartMs, safeDuration)
+                        val bx = padX + usableW * safeFraction(abEndMs, safeDuration)
+                        val rangeW = (bx - ax).coerceAtLeast(2f)
+                        drawRoundRect(
+                            color = markerColor.copy(alpha = 0.34f),
+                            topLeft = Offset(ax, topY - 2f),
+                            size = Size(rangeW, trackH + 4f),
+                            cornerRadius = corner,
+                        )
+                    }
                     abStartMs?.let { a ->
                         val ax = padX + usableW * safeFraction(a, safeDuration)
-                        drawLine(markerColor, Offset(ax, topY - 4f), Offset(ax, topY + trackH + 4f), strokeWidth = 4f)
+                        drawRoundRect(
+                            color = markerColor,
+                            topLeft = Offset(ax - 2.5f, topY - 6f),
+                            size = Size(5f, trackH + 12f),
+                            cornerRadius = CornerRadius(2.5f, 2.5f),
+                        )
                     }
                     abEndMs?.let { b ->
                         val bx = padX + usableW * safeFraction(b, safeDuration)
-                        drawLine(markerColor, Offset(bx, topY - 4f), Offset(bx, topY + trackH + 4f), strokeWidth = 4f)
+                        drawRoundRect(
+                            color = markerColor,
+                            topLeft = Offset(bx - 2.5f, topY - 6f),
+                            size = Size(5f, trackH + 12f),
+                            cornerRadius = CornerRadius(2.5f, 2.5f),
+                        )
                     }
                     for (bm in bookmarkPositionsMs) {
                         val tx = padX + usableW * safeFraction(bm, safeDuration)
-                        drawLine(Color.White.copy(alpha = 0.85f), Offset(tx, topY - 2f), Offset(tx, topY + trackH + 2f), strokeWidth = 2.5f)
+                        // Visible bookmark marker: crisp amber/white pin above track + thin tick
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.88f),
+                            start = Offset(tx, topY - 4f),
+                            end = Offset(tx, topY + trackH + 4f),
+                            strokeWidth = 2.5f,
+                        )
+                        drawCircle(
+                            color = Color(0xFFFFD54F),
+                            radius = 4.dp.toPx(),
+                            center = Offset(tx, topY - 6.dp.toPx()),
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = 1.6.dp.toPx(),
+                            center = Offset(tx, topY - 6.dp.toPx()),
+                        )
                     }
                 }
 

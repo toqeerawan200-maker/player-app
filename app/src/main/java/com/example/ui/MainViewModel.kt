@@ -69,6 +69,7 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -271,6 +272,15 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     val visualizerFrames: StateFlow<VisualizerFrame> = playerController.visualizerFrames
 
+    val hasAppLockPin: StateFlow<Boolean> = repo.hasAppLockPin
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val appLockBiometricEnabled: StateFlow<Boolean> = repo.appLockBiometricEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    private val _isAppLocked = MutableStateFlow(false)
+    val isAppLocked: StateFlow<Boolean> = _isAppLocked.asStateFlow()
+
     val hasVaultPin: StateFlow<Boolean> = repo.hasVaultPin
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
@@ -278,7 +288,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
     val vaultFlagSecureEnabled: StateFlow<Boolean> = repo.vaultFlagSecureEnabled
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val vaultAutoLockSeconds: StateFlow<Int> = repo.vaultAutoLockSeconds
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
@@ -301,7 +311,18 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     private val _liveEqualizerState = MutableStateFlow(EqualizerUiState())
-    val equalizerState: StateFlow<EqualizerUiState> = _liveEqualizerState.asStateFlow()
+    val equalizerState: StateFlow<EqualizerUiState> = combine(
+        _liveEqualizerState,
+        container.audioFxEngine.effectSupportFlow,
+    ) { eq, sup ->
+        eq.copy(
+            hardwareSupported = sup.equalizer,
+            bassBoostSupported = sup.bassBoost,
+            virtualizerSupported = sup.virtualizer,
+            loudnessSupported = sup.loudnessEnhancer,
+            reverbSupported = sup.presetReverb,
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, EqualizerUiState())
     val customEqPresets: StateFlow<List<com.example.data.model.CustomEqPreset>> = repo.customEqPresets
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val perMediaEqMemory: StateFlow<Map<String, String>> = repo.perMediaEqMemory
@@ -523,9 +544,20 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     val duplicateGroups: StateFlow<List<DuplicateGroup>> = _duplicateGroups.asStateFlow()
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val appLockOn = repo.playbackPreferences.first().appLockEnabled
+                val pinExists = repo.hasAppLockPin.first()
+                if (appLockOn && pinExists) {
+                    _isAppLocked.value = true
+                }
+            }
+        }
         playerController.onPlaybackItemStarted = { item ->
             viewModelScope.launch(Dispatchers.IO) {
-                runCatching { repo.recordHistory(item) }
+                if (repo.playbackPreferences.first().historyEnabled) {
+                    runCatching { repo.recordHistory(item) }
+                }
             }
         }
         playerController.onLookupSavedSpeed = { uri ->
@@ -922,6 +954,48 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun unlockApp() {
+        _isAppLocked.value = false
+    }
+
+    suspend fun setAppLockPin(pin: String) {
+        repo.setAppLockPin(pin)
+    }
+
+    suspend fun verifyAppLockPin(pin: String): Boolean {
+        val ok = repo.verifyAppLockPin(pin)
+        if (ok) _isAppLocked.value = false
+        return ok
+    }
+
+    suspend fun getAppLockLockoutRemainingMs(): Long = repo.getAppLockLockoutRemainingMs()
+
+    fun setAppLockEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setAppLockEnabled(enabled)
+            if (!enabled) _isAppLocked.value = false
+        }
+    }
+
+    fun setAppLockBiometricEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setAppLockBiometricEnabled(enabled) }
+    }
+
+    fun clearAppLockPin() {
+        viewModelScope.launch {
+            repo.clearAppLockPin()
+            _isAppLocked.value = false
+        }
+    }
+
+    fun setAppFlagSecureEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setAppFlagSecureEnabled(enabled) }
+    }
+
+    fun setHistoryEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setHistoryEnabled(enabled) }
+    }
+
     fun onAppBackgrounded() {
         vaultBackgroundedAtMs = System.currentTimeMillis()
     }
@@ -929,6 +1003,15 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     fun onAppForegrounded() {
         if (isPickingVaultFiles || isRequestingPermission) return
         val bgAt = vaultBackgroundedAtMs
+        if (bgAt > 0L) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val appLockOn = runCatching { repo.playbackPreferences.first().appLockEnabled }.getOrDefault(false)
+                val pinExists = runCatching { repo.hasAppLockPin.first() }.getOrDefault(false)
+                if (appLockOn && pinExists) {
+                    _isAppLocked.value = true
+                }
+            }
+        }
         if (bgAt > 0L && _isVaultUnlocked.value) {
             val timeoutMs = vaultAutoLockSeconds.value.coerceAtLeast(0) * 1000L
             val elapsed = System.currentTimeMillis() - bgAt
@@ -1232,6 +1315,29 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { repo.setGestureTwoFingerMuteEnabled(enabled) }
     }
 
+    fun setGestureSwipeDownMinimizeEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setGestureSwipeDownMinimizeEnabled(enabled) }
+    }
+
+    fun setGestureAudioSwipeEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setGestureAudioSwipeEnabled(enabled) }
+    }
+
+    fun setGestureAudioLongPressQueueEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setGestureAudioLongPressQueueEnabled(enabled) }
+    }
+
+    fun observeVideoBookmarks(uri: String) = repo.observeBookmarks(uri)
+
+    fun addVideoBookmark(uri: String, positionMs: Long, label: String) {
+        if (uri.isBlank()) return
+        viewModelScope.launch { repo.addBookmark(uri, positionMs, label) }
+    }
+
+    fun deleteVideoBookmark(id: Long) {
+        viewModelScope.launch { repo.deleteBookmark(id) }
+    }
+
     fun setGestureSensitivity(sensitivity: Float) {
         viewModelScope.launch { repo.setGestureSensitivity(sensitivity.coerceIn(0.5f, 2.0f)) }
     }
@@ -1365,7 +1471,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             isExternal = true,
         )
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { repo.recordStreamHistory(cleanUrl, item.title) }
+            if (repo.playbackPreferences.first().historyEnabled) {
+                runCatching { repo.recordStreamHistory(cleanUrl, item.title) }
+            }
         }
         playerController.playSingle(item, asAudio = isAudio)
     }
@@ -1394,7 +1502,26 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun clearHistory() {
-        viewModelScope.launch(Dispatchers.IO) { repo.clearHistory() }
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.clearHistory()
+            repo.clearStreamHistory()
+        }
+    }
+
+    fun clearHistoryAndCache(context: Context, onCleared: (Long) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repo.clearHistory() }
+            runCatching { repo.clearStreamHistory() }
+            val before = VeloPlayApp.getCacheBreakdown(context).totalBytes
+            val freed = VeloPlayApp.clearAllAppCache(context)
+            runCatching { com.example.editor.MediaOutputStore.cleanupTempFiles(context) }
+            val after = VeloPlayApp.getCacheBreakdown(context)
+            _cacheBreakdown.value = after
+            _thumbnailCacheBytes.value = after.totalBytes
+            withContext(Dispatchers.Main) {
+                onCleared(maxOf(freed, (before - after.totalBytes).coerceAtLeast(0L)))
+            }
+        }
     }
 
     fun playUriFromLibrary(uri: String) {
@@ -1527,13 +1654,14 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         val current = am.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max)
         val boost = equalizerState.value.volumeBoostPercent
 
-        if (delta > 0 && current >= max) {
-            // Smoothly step into 100%-300% DSP boost when system volume is already maxed
+        val hasActiveMedia = playbackState.value.currentItem != null
+        if (hasActiveMedia && delta > 0 && current >= max) {
+            // Smoothly step into 100%-300% DSP boost when system volume is already maxed during playback
             setVolumeBoostPercent((boost + 10).coerceAtMost(300))
             showVolumeHud(max, max, isMuted = false)
             return
         }
-        if (delta < 0 && boost > 100) {
+        if (hasActiveMedia && delta < 0 && boost > 100) {
             setVolumeBoostPercent((boost - 10).coerceAtLeast(100))
             showVolumeHud(current, max, isMuted = false)
             return
@@ -1585,7 +1713,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         )
         volumeHudHideJob?.cancel()
         volumeHudHideJob = viewModelScope.launch {
-            delay(2400L)
+            delay(1500L)
             _volumeHudState.update { it.copy(visible = false) }
         }
     }

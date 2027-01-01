@@ -401,11 +401,14 @@ object AudioEditorEngine {
             val startMs = editList.trimStartMs.coerceIn(0L, safeDur)
             val endMs = editList.trimEndMs.coerceIn(startMs + 100L, safeDur)
 
+            val hasSpeedPitch = abs(editList.speed - 1f) > 0.01f || abs(editList.pitch - 1f) > 0.01f
+            val hasTrim = startMs > 100L || (editList.sourceDurationMs > 0L && endMs < editList.sourceDurationMs - 100L)
+            val hasEnvelope = editList.fadeInMs > 0L || editList.fadeOutMs > 0L || editList.normalize || abs(editList.gainMultiplier - 1f) > 0.01f
             val needsSampleDsp = editList.reverse || editList.eqParams != null ||
-                editList.deletedRanges.isNotEmpty() || editList.silencedRanges.isNotEmpty()
+                editList.deletedRanges.isNotEmpty() || editList.silencedRanges.isNotEmpty() ||
+                (hasSpeedPitch && (hasTrim || hasEnvelope || ringtoneTarget != null || format != AudioOutputFormat.M4A_AAC))
 
             if (!needsSampleDsp) {
-                val hasSpeedPitch = abs(editList.speed - 1f) > 0.01f || abs(editList.pitch - 1f) > 0.01f
                 if (hasSpeedPitch && format == AudioOutputFormat.M4A_AAC) {
                     return@runCatching changeSpeedAndPitch(
                         context = context,
@@ -467,7 +470,7 @@ object AudioEditorEngine {
                 pcm = reverse(pcm)
             }
             if (abs(editList.speed - 1f) > 0.01f || abs(editList.pitch - 1f) > 0.01f) {
-                pcm = applySpeedPitchToPcm(context, pcm, editList.speed, editList.pitch).getOrDefault(pcm)
+                pcm = applySpeedPitchToPcm(context, pcm, editList.speed, editList.pitch).getOrThrow()
             }
             exportPcmToFile(
                 context = context,

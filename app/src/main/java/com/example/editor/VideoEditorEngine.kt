@@ -156,9 +156,7 @@ object VideoEditorEngine {
             MediaOutputStore.ensureEnoughSpace(context)
             val tempFile = MediaOutputStore.newTempFile(context, "trim", "mp4")
             try {
-                if (fastKeyframeCut) {
-                    fastMuxTrim(context, sourceUri, startMs * 1000L, endMs * 1000L, tempFile, onProgress)
-                } else {
+                val runTransformerTrim: suspend () -> Unit = {
                     val item = MediaItem.Builder()
                         .setUri(sourceUri)
                         .setClippingConfiguration(
@@ -174,6 +172,19 @@ object VideoEditorEngine {
                         outputFile = tempFile,
                         onProgress = onProgress,
                     )
+                }
+                if (fastKeyframeCut) {
+                    val fastResult = runCatching {
+                        fastMuxTrim(context, sourceUri, startMs * 1000L, endMs * 1000L, tempFile, onProgress)
+                    }
+                    if (fastResult.isFailure) {
+                        val err = fastResult.exceptionOrNull()
+                        if (err is CancellationException) throw err
+                        runCatching { tempFile.delete() }
+                        runTransformerTrim()
+                    }
+                } else {
+                    runTransformerTrim()
                 }
                 val name = MediaOutputStore.uniqueDisplayName(baseTitle, "trim", "mp4")
                 MediaOutputStore.publishVideoToMediaStore(context, tempFile, name, "video/mp4", endMs - startMs)
@@ -204,8 +215,31 @@ object VideoEditorEngine {
                 val endMs = if (i == safeParts - 1) durationMs else (i + 1) * partDurMs
                 val temp = MediaOutputStore.newTempFile(context, "split_${i + 1}", "mp4")
                 try {
-                    fastMuxTrim(context, sourceUri, startMs * 1000L, endMs * 1000L, temp) { p ->
+                    val segProgress: (Float) -> Unit = { p ->
                         onProgress(((i + p) / safeParts.toFloat()).coerceIn(0f, 1f))
+                    }
+                    val fastSeg = runCatching {
+                        fastMuxTrim(context, sourceUri, startMs * 1000L, endMs * 1000L, temp, segProgress)
+                    }
+                    if (fastSeg.isFailure) {
+                        val err = fastSeg.exceptionOrNull()
+                        if (err is CancellationException) throw err
+                        runCatching { temp.delete() }
+                        val item = MediaItem.Builder()
+                            .setUri(sourceUri)
+                            .setClippingConfiguration(
+                                MediaItem.ClippingConfiguration.Builder()
+                                    .setStartPositionMs(startMs)
+                                    .setEndPositionMs(endMs)
+                                    .build(),
+                            )
+                            .build()
+                        runTransformer(
+                            context = context,
+                            composition = Composition.Builder(EditedMediaItemSequence.Builder(EditedMediaItem.Builder(item).build()).build()).build(),
+                            outputFile = temp,
+                            onProgress = segProgress,
+                        )
                     }
                     val name = MediaOutputStore.uniqueDisplayName(baseTitle, "part${i + 1}", "mp4")
                     val published = MediaOutputStore.publishVideoToMediaStore(context, temp, name, "video/mp4", endMs - startMs)
@@ -418,7 +452,16 @@ object VideoEditorEngine {
                 videoEffects.addAll(rotateEffect(rot.toFloat()))
             }
             if (spec.cropAspect != CropAspect.FREE) {
-                videoEffects.addAll(cropEffect(spec.sourceWidth, spec.sourceHeight, spec.cropAspect))
+                var srcW = spec.sourceWidth
+                var srcH = spec.sourceHeight
+                if (srcW <= 0 || srcH <= 0) {
+                    val probed = probeVideoDimensions(context, primaryUri)
+                    srcW = probed.first
+                    srcH = probed.second
+                }
+                val effects = cropEffect(srcW, srcH, spec.cropAspect)
+                require(effects.isNotEmpty()) { "Could not read video dimensions for ${spec.cropAspect.label} crop." }
+                videoEffects.addAll(effects)
             } else {
                 videoEffects.addAll(freeCropEffect(spec.freeCropLeft, spec.freeCropRight, spec.freeCropTop, spec.freeCropBottom))
             }
@@ -460,9 +503,7 @@ object VideoEditorEngine {
             MediaOutputStore.ensureEnoughSpace(context, if (spec.extraClipUris.isNotEmpty()) 96L * 1024L * 1024L else 48L * 1024L * 1024L)
             val tempFile = MediaOutputStore.newTempFile(context, "edited", "mp4")
             try {
-                if (hasTrim && nothingModified.not() && spec.extraClipUris.isEmpty() && videoEffects.isEmpty() && audioProcessors.isEmpty() && !spec.mute) {
-                    fastMuxTrim(context, primaryUri, effectiveStartMs * 1000L, effectiveEndMs * 1000L, tempFile, onProgress)
-                } else {
+                val runPrimaryTransformer: suspend () -> Unit = {
                     val primaryItemBuilder = MediaItem.Builder().setUri(primaryUri)
                     if (hasTrim && effectiveEndMs > effectiveStartMs + 200L) {
                         primaryItemBuilder.setClippingConfiguration(
@@ -499,6 +540,19 @@ object VideoEditorEngine {
                         videoBitrate = spec.compressPreset?.videoBitrate,
                         onProgress = onProgress,
                     )
+                }
+                if (hasTrim && nothingModified.not() && spec.extraClipUris.isEmpty() && videoEffects.isEmpty() && audioProcessors.isEmpty() && !spec.mute) {
+                    val fastOk = runCatching {
+                        fastMuxTrim(context, primaryUri, effectiveStartMs * 1000L, effectiveEndMs * 1000L, tempFile, onProgress)
+                    }
+                    if (fastOk.isFailure) {
+                        val err = fastOk.exceptionOrNull()
+                        if (err is CancellationException) throw err
+                        runCatching { tempFile.delete() }
+                        runPrimaryTransformer()
+                    }
+                } else {
+                    runPrimaryTransformer()
                 }
                 val suffix = when {
                     spec.extraClipUris.isNotEmpty() -> "merged"
@@ -817,7 +871,8 @@ object VideoEditorEngine {
                 }
                 for (c in 0 until channelCount) {
                     val sample = inputBuffer.short.toInt()
-                    val scaled = (sample * env).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                    val prod = sample * env
+                    val scaled = (if (prod.isFinite()) prod.roundToInt() else 0).coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
                     out.putShort(scaled.toShort())
                 }
                 processedFrames++
@@ -825,9 +880,26 @@ object VideoEditorEngine {
             // Drain any stray bytes
             while (inputBuffer.remaining() >= 2) {
                 val sample = inputBuffer.short.toInt()
-                out.putShort((sample * gain).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
+                val prod = sample * gain
+                val scaled = (if (prod.isFinite()) prod.roundToInt() else 0).coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                out.putShort(scaled.toShort())
             }
             out.flip()
+        }
+    }
+
+    private fun probeVideoDimensions(context: Context, uri: Uri): Pair<Int, Int> {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            val rawW = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val rawH = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            val rot = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            if (rot == 90 || rot == 270) rawH to rawW else rawW to rawH
+        } catch (_: Throwable) {
+            0 to 0
+        } finally {
+            runCatching { retriever.release() }
         }
     }
 }

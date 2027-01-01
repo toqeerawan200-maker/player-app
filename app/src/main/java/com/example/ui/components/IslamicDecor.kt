@@ -138,8 +138,14 @@ fun VeloAtmosphereBackground(
             .background(colors.background),
     ) {
         if (pattern != AppWallpaperPattern.NONE) {
-            val targetW = with(density) { (maxWidth.toPx() * 0.50f).toInt().coerceIn(260, 520) }
-            val targetH = with(density) { (maxHeight.toPx() * 0.50f).toInt().coerceIn(400, 920) }
+            val targetW = with(density) {
+                val raw = maxWidth.toPx() * 0.50f
+                (if (raw.isFinite()) raw.toInt() else 360).coerceIn(260, 520)
+            }
+            val targetH = with(density) {
+                val raw = maxHeight.toPx() * 0.50f
+                (if (raw.isFinite()) raw.toInt() else 640).coerceIn(400, 920)
+            }
             val bgTop = colors.surfaceContainerHigh.toArgb()
             val bgMid = colors.background.toArgb()
             val bgBot = colors.surfaceContainerLowest.toArgb()

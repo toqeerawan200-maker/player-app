@@ -126,6 +126,14 @@ fun SettingsScreen(
     crossfadeStatus: String,
     hasVaultPin: Boolean,
     vaultBiometricEnabled: Boolean,
+    hasAppLockPin: Boolean = false,
+    appLockBiometricEnabled: Boolean = true,
+    onToggleAppLock: (Boolean) -> Unit = {},
+    onToggleAppLockBiometric: (Boolean) -> Unit = {},
+    onChangeAppLockPin: () -> Unit = {},
+    onToggleAppFlagSecure: (Boolean) -> Unit = {},
+    onToggleHistoryEnabled: (Boolean) -> Unit = {},
+    onClearHistoryAndCache: () -> Unit = {},
     thumbnailCacheBytes: Long = 0L,
     cacheBreakdown: VeloPlayApp.CacheBreakdown = VeloPlayApp.CacheBreakdown(),
     bottomContentPadding: Dp,
@@ -150,6 +158,9 @@ fun SettingsScreen(
     onToggleGestureTripleTap: (Boolean) -> Unit = {},
     onToggleGestureTwoFingerSpeed: (Boolean) -> Unit = {},
     onToggleGestureTwoFingerMute: (Boolean) -> Unit = {},
+    onToggleGestureSwipeDownMinimize: (Boolean) -> Unit = {},
+    onToggleGestureAudioSwipe: (Boolean) -> Unit = {},
+    onToggleGestureAudioLongPressQueue: (Boolean) -> Unit = {},
     onGestureSensitivityChange: (Float) -> Unit = {},
     onToggleRememberBrightness: (Boolean) -> Unit = {},
     onToggleShowHiddenFiles: (Boolean) -> Unit,
@@ -211,6 +222,7 @@ fun SettingsScreen(
     val activeTheme = LocalAppTheme.current
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
+    var showClearHistoryCacheDialog by remember { mutableStateOf(false) }
     var showDiagnosticsDialog by remember { mutableStateOf(false) }
     var versionTapCount by remember { mutableIntStateOf(0) }
     var lastVersionTapMs by remember { mutableLongStateOf(0L) }
@@ -516,6 +528,27 @@ fun SettingsScreen(
                     )
                     SettingsDivider()
                     SettingsSwitchRow(
+                        title = "Swipe Down to Minimize (Floating / Mini Player)",
+                        checked = playbackPrefs.gestureSwipeDownMinimizeEnabled,
+                        onCheckedChange = onToggleGestureSwipeDownMinimize,
+                        testTag = "switch_gesture_swipe_down_minimize",
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "Audio Artwork Swipe (Next / Previous)",
+                        checked = playbackPrefs.gestureAudioSwipeEnabled,
+                        onCheckedChange = onToggleGestureAudioSwipe,
+                        testTag = "switch_gesture_audio_swipe",
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "Audio Long-Press Artwork (Open Queue)",
+                        checked = playbackPrefs.gestureAudioLongPressQueueEnabled,
+                        onCheckedChange = onToggleGestureAudioLongPressQueue,
+                        testTag = "switch_gesture_audio_lp_queue",
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
                         title = "Remember Brightness",
                         checked = playbackPrefs.rememberBrightness,
                         onCheckedChange = onToggleRememberBrightness,
@@ -656,17 +689,63 @@ fun SettingsScreen(
                     )
                     SettingsDivider()
                     SettingsSwitchRow(
+                        title = "App Lock (PIN / Biometric)",
+                        checked = playbackPrefs.appLockEnabled && hasAppLockPin,
+                        onCheckedChange = onToggleAppLock,
+                        testTag = "switch_app_lock",
+                    )
+                    if (playbackPrefs.appLockEnabled && hasAppLockPin) {
+                        Spacer(Modifier.height(4.dp))
+                        SettingsSwitchRow(
+                            title = "App Lock Biometric Unlock",
+                            checked = appLockBiometricEnabled,
+                            onCheckedChange = onToggleAppLockBiometric,
+                            testTag = "switch_app_lock_biometric",
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        OutlinedButton(
+                            onClick = onChangeAppLockPin,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_app_lock_change_pin_btn"),
+                        ) {
+                            Text("Change App Lock PIN", fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "Hide Screen in Recents (FLAG_SECURE)",
+                        checked = playbackPrefs.appFlagSecureEnabled,
+                        onCheckedChange = onToggleAppFlagSecure,
+                        testTag = "switch_app_flag_secure",
+                    )
+                    Text(
+                        text = "When enabled, Recents previews and screenshots are blocked app-wide. Private Vault always hides its screen automatically.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = activeTheme.colors.onSurfaceVariant,
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "Disable History",
+                        checked = !playbackPrefs.historyEnabled,
+                        onCheckedChange = { paused -> onToggleHistoryEnabled(!paused) },
+                        testTag = "switch_disable_history",
+                    )
+                    SettingsDivider()
+                    SettingsActionRow(
+                        title = "Clear History & Cache",
+                        leadingIcon = Icons.Rounded.DeleteSweep,
+                        isDestructive = true,
+                        onClick = { showClearHistoryCacheDialog = true },
+                        testTag = "settings_clear_history_cache_btn",
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
                         title = "Biometric Vault Unlock",
                         checked = vaultBiometricEnabled,
                         onCheckedChange = onToggleVaultBiometric,
                         testTag = "switch_vault_biometric",
-                    )
-                    SettingsDivider()
-                    SettingsSwitchRow(
-                        title = "Block Screenshots in Vault",
-                        checked = vaultFlagSecureEnabled,
-                        onCheckedChange = onToggleVaultFlagSecure,
-                        testTag = "switch_vault_flag_secure",
                     )
                     SettingsDivider()
                     Text(
@@ -757,7 +836,7 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "What is protected: Vault files are encrypted in private app storage with Android Keystore keys and hidden from the library, search, recents, and notifications. Warning: uninstalling VeloPlay or clearing app data permanently deletes Vault files unless you export a backup first.",
+                        text = "Privacy guarantee: VeloPlay works 100% offline with zero analytics or tracking. Cloud backups exclude your Vault, history, bookmarks, and PIN hashes. Internet permission is used strictly if you play a stream URL yourself. Warning: uninstalling VeloPlay or clearing app data permanently deletes Vault files unless you export a backup first.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -903,6 +982,33 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showResetDialog = false }) {
+                    Text("Cancel", fontWeight = FontWeight.Bold)
+                }
+            },
+        )
+    }
+
+    if (showClearHistoryCacheDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryCacheDialog = false },
+            containerColor = activeTheme.colors.surfaceContainerHigh,
+            titleContentColor = activeTheme.colors.onSurface,
+            textContentColor = activeTheme.colors.onSurface,
+            title = { Text("Clear History & Cache?", fontWeight = FontWeight.Bold) },
+            text = { Text("This removes playback history, stream history, thumbnail cache, waveform cache, and temporary files. Your media, Private Vault, playlists, and bookmarks are never deleted.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearHistoryCacheDialog = false
+                        onClearHistoryAndCache()
+                    },
+                    modifier = Modifier.testTag("confirm_clear_history_cache_btn"),
+                ) {
+                    Text("Clear Now", color = activeTheme.colors.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistoryCacheDialog = false }) {
                     Text("Cancel", fontWeight = FontWeight.Bold)
                 }
             },

@@ -91,12 +91,12 @@ fun MoveCopyFolderDialog(
                 if (isBusy) {
                     Spacer(Modifier.height(4.dp))
                     LinearProgressIndicator(
-                        progress = { progress.coerceIn(0f, 1f) },
+                        progress = { if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f },
                         modifier = Modifier.fillMaxWidth(),
                         color = MaterialTheme.colorScheme.primary,
                     )
                     Text(
-                        text = "$actionWord in progress… ${(progress * 100).toInt()}%",
+                        text = "$actionWord in progress… ${(if (progress.isFinite()) progress.coerceIn(0f, 1f) * 100f else 0f).toInt()}%",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold,

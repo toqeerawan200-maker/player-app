@@ -87,6 +87,19 @@ class VaultStorageManager(private val context: Context) {
         thumbCache.evictAll()
     }
 
+    /**
+     * Returns true when encrypted vault metadata or encrypted payload files exist on disk,
+     * even if the in-memory index has not been decrypted yet.
+     */
+    fun hasPersistedVaultData(): Boolean {
+        return runCatching {
+            if (indexFile.exists() && indexFile.length() > 0L) return@runCatching true
+            val dir = File(context.filesDir, "vault")
+            if (!dir.exists()) return@runCatching false
+            dir.listFiles()?.any { f -> f.isFile && f.name.endsWith(".enc") } == true
+        }.getOrDefault(false)
+    }
+
     suspend fun ensureLoaded(forceRetry: Boolean = false): VaultIndex = withContext(Dispatchers.IO) {
         if (loaded && !forceRetry) return@withContext _indexFlow.value
         indexMutex.withLock {

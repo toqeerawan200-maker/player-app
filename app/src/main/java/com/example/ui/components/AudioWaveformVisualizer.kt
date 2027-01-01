@@ -297,8 +297,8 @@ fun AudioWaveformVisualizer(
                 )
 
                 for (i in 0 until count) {
-                    val dist = abs(i - centerIndex) / centerIndex.coerceAtLeast(1f)
-                    val srcIdx = (dist * (VisualizerFrame.BAR_COUNT - 1)).toInt()
+                    val dist = (abs(i - centerIndex) / centerIndex.coerceAtLeast(1f)).let { if (it.isFinite()) it else 0f }
+                    val srcIdx = (dist * (VisualizerFrame.BAR_COUNT - 1)).let { if (it.isFinite()) it.toInt() else 0 }
                         .coerceIn(0, VisualizerFrame.BAR_COUNT - 1)
                     val waveMod = abs(smoothed.wave[(i * 2) % VisualizerFrame.WAVE_COUNT])
                     val envelope = 1f - dist * 0.30f

@@ -143,6 +143,9 @@ data class PlaybackPreferences(
     val gestureTripleTapEnabled: Boolean = true,
     val gestureTwoFingerSpeedEnabled: Boolean = true,
     val gestureTwoFingerMuteEnabled: Boolean = true,
+    val gestureSwipeDownMinimizeEnabled: Boolean = true,
+    val gestureAudioSwipeEnabled: Boolean = true,
+    val gestureAudioLongPressQueueEnabled: Boolean = true,
     val gestureSensitivity: Float = 1.0f,
     val rememberBrightness: Boolean = false,
     val savedBrightness: Float = -1f,
@@ -151,6 +154,10 @@ data class PlaybackPreferences(
     val themeFollowSystemLightDark: Boolean = false,
     val autoIslamicThemeEnabled: Boolean = false,
     val dismissedIslamicSuggestionKey: String = "",
+    // Privacy controls
+    val appLockEnabled: Boolean = false,
+    val appFlagSecureEnabled: Boolean = false,
+    val historyEnabled: Boolean = true,
 ) {
     val crossfadeDurationMs: Long get() = crossfadeDurationSec.coerceIn(1, 12) * 1000L
 }
@@ -422,6 +429,10 @@ data class EqualizerUiState(
     val loudnessEnhancerGainMb: Int = 0, // 0..1200 mB manual loudness enhancer
     val perMediaMemoryEnabled: Boolean = false,
     val hardwareSupported: Boolean = true,
+    val bassBoostSupported: Boolean = true,
+    val virtualizerSupported: Boolean = true,
+    val loudnessSupported: Boolean = true,
+    val reverbSupported: Boolean = true,
 ) {
     val isBoostedOver100: Boolean get() = volumeBoostPercent > 100
 }

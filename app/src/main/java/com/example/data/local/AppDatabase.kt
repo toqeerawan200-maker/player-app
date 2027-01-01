@@ -281,6 +281,9 @@ interface LibraryDao {
     @Query("DELETE FROM stream_history WHERE url = :url")
     suspend fun deleteStreamHistory(url: String)
 
+    @Query("DELETE FROM stream_history")
+    suspend fun clearStreamHistory()
+
     // Per-video track preferences (speed, subtitle, audio)
     @Query("SELECT * FROM video_track_prefs WHERE uri = :uri LIMIT 1")
     suspend fun getVideoTrackPrefs(uri: String): VideoTrackPrefsEntity?

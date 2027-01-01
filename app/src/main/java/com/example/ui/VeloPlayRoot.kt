@@ -130,7 +130,9 @@ import com.example.ui.components.QueueBottomSheet
 import com.example.ui.components.RenameMediaDialog
 import com.example.ui.components.SetRingtoneDialog
 import com.example.ui.components.SleepTimerSheet
+import com.example.ui.components.VaultMissingPinRecoveryDialog
 import com.example.ui.components.VaultPinDialog
+import com.example.ui.components.VaultRemovePinSafetyDialog
 import com.example.ui.components.VeloAtmosphereBackground
 import com.example.ui.components.formatFileSize
 import com.example.ui.screens.AudioEditorScreen
@@ -207,6 +209,12 @@ fun VeloPlayRoot(
     val isVaultScreenOpen by viewModel.isVaultScreenOpen.collectAsStateWithLifecycle()
     val hasVaultPinGlobal by viewModel.hasVaultPin.collectAsStateWithLifecycle()
     val isVaultUnlockedGlobal by viewModel.isVaultUnlocked.collectAsStateWithLifecycle()
+    val isAppLocked by viewModel.isAppLocked.collectAsStateWithLifecycle()
+    val hasAppLockPinGlobal by viewModel.hasAppLockPin.collectAsStateWithLifecycle()
+    val appLockBiometricGlobal by viewModel.appLockBiometricEnabled.collectAsStateWithLifecycle()
+    var showAppLockPinSetupDialog by rememberSaveable { mutableStateOf(false) }
+    var showAppLockDisableVerifyDialog by rememberSaveable { mutableStateOf(false) }
+    var enableAppLockAfterPinSetup by rememberSaveable { mutableStateOf(false) }
 
     var showSplash by rememberSaveable { mutableStateOf(!viewModel.hasShownSplash) }
     var showQueueSheet by rememberSaveable { mutableStateOf(false) }
@@ -216,10 +224,23 @@ fun VeloPlayRoot(
     var showVaultPinDialog by rememberSaveable { mutableStateOf(false) }
     var vaultDialogSetupMode by rememberSaveable { mutableStateOf(false) }
     var pendingOpenVaultAfterAuth by rememberSaveable { mutableStateOf(false) }
+    var pendingRemovePinAuth by rememberSaveable { mutableStateOf(false) }
+    var showVaultRemovePinSafety by rememberSaveable { mutableStateOf(false) }
+    var showVaultMissingPinRecovery by rememberSaveable { mutableStateOf(false) }
+    var vaultRemoveBusy by rememberSaveable { mutableStateOf(false) }
+    var vaultRemoveError by remember { mutableStateOf<String?>(null) }
+    var clearPinAfterBackupExport by rememberSaveable { mutableStateOf(false) }
     val requestOpenVaultWithAuth: () -> Unit = {
-        pendingOpenVaultAfterAuth = true
-        vaultDialogSetupMode = !hasVaultPinGlobal
-        showVaultPinDialog = true
+        if (!hasVaultPinGlobal && viewModel.vaultStorage.hasPersistedVaultData()) {
+            viewModel.ensureVaultLoaded()
+            vaultRemoveError = null
+            showVaultMissingPinRecovery = true
+        } else {
+            pendingOpenVaultAfterAuth = true
+            pendingRemovePinAuth = false
+            vaultDialogSetupMode = !hasVaultPinGlobal
+            showVaultPinDialog = true
+        }
     }
     var showNetworkStreamDialog by rememberSaveable { mutableStateOf(false) }
     var showRecycleBinDialog by rememberSaveable { mutableStateOf(false) }
@@ -865,8 +886,15 @@ fun VeloPlayRoot(
                                 },
                                 onOpenFile = { openMediaLauncher.launch(arrayOf("audio/*", "video/*")) },
                                 onRequestVaultAuth = { hasPin ->
-                                    vaultDialogSetupMode = !hasPin
-                                    showVaultPinDialog = true
+                                    if (!hasPin && viewModel.vaultStorage.hasPersistedVaultData()) {
+                                        viewModel.ensureVaultLoaded()
+                                        vaultRemoveError = null
+                                        showVaultMissingPinRecovery = true
+                                    } else {
+                                        pendingRemovePinAuth = false
+                                        vaultDialogSetupMode = !hasPin
+                                        showVaultPinDialog = true
+                                    }
                                 },
                                 onOpenSleepTimer = { showSleepSheet = true },
                                 onOpenEqualizer = { showProAudioSheet = true },
@@ -925,7 +953,14 @@ fun VeloPlayRoot(
                                     }
                                 },
                                 onSetupVaultPin = {
+                                    pendingRemovePinAuth = false
                                     vaultDialogSetupMode = true
+                                    showVaultPinDialog = true
+                                },
+                                onRequestRemoveVaultPin = {
+                                    pendingOpenVaultAfterAuth = false
+                                    pendingRemovePinAuth = true
+                                    vaultDialogSetupMode = false
                                     showVaultPinDialog = true
                                 },
                                 onOpenNetworkStream = { showNetworkStreamDialog = true },
@@ -949,6 +984,17 @@ fun VeloPlayRoot(
                                 onOpenThemes = { showThemesScreen = true },
                                 onOpenEqualizer = { showProAudioSheet = true },
                                 onOpenVault = requestOpenVaultWithAuth,
+                                onSetupAppLockPin = {
+                                    enableAppLockAfterPinSetup = true
+                                    showAppLockPinSetupDialog = true
+                                },
+                                onChangeAppLockPin = {
+                                    enableAppLockAfterPinSetup = false
+                                    showAppLockPinSetupDialog = true
+                                },
+                                onDisableAppLockRequest = {
+                                    showAppLockDisableVerifyDialog = true
+                                },
                                 onExportVaultBackup = launchExportVaultBackup,
                                 onImportVaultBackup = launchImportVaultBackup,
                                 modifier = contentModifier,
@@ -1082,16 +1128,19 @@ fun VeloPlayRoot(
                 )
             }
 
-            // Custom Hardware Volume HUD Overlay (above Video and Audio players)
-            if ((showVideoFullscreen || showAudioSheet) && rootChrome.customVolumeHudEnabled && !inPipMode) {
-                CustomVolumeHudHost(
-                    viewModel = viewModel,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .displayCutoutPadding()
-                        .statusBarsPadding()
-                        .padding(top = 68.dp),
-                )
+            // App-wide hardware volume pill (shown on ANY screen, playing or not; distinct Audio style when Audio Sheet is open)
+            if (!inPipMode) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AppVolumePillHost(
+                        viewModel = viewModel,
+                        isAudioPlayer = showAudioSheet,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .displayCutoutPadding()
+                            .statusBarsPadding()
+                            .padding(top = if (showAudioSheet) 62.dp else 16.dp),
+                    )
+                }
             }
 
             // Full-Screen Live-Preview Themes Gallery
@@ -1233,7 +1282,66 @@ fun VeloPlayRoot(
             ) {
                 BrandSplashScreen()
             }
+
+            // Full-screen App Lock overlay (PIN / Biometric, default OFF)
+            if (isAppLocked && !inPipMode && !showSplash) {
+                com.example.ui.components.AppLockOverlay(
+                    biometricEnabled = appLockBiometricGlobal,
+                    onVerifyPin = { pin -> viewModel.verifyAppLockPin(pin) },
+                    getLockoutRemainingMs = { viewModel.getAppLockLockoutRemainingMs() },
+                    onUnlocked = { viewModel.unlockApp() },
+                )
+            }
         }
+    }
+
+    if (showAppLockPinSetupDialog) {
+        VaultPinDialog(
+            isSettingUp = true,
+            biometricEnabled = false,
+            titleOverride = if (hasAppLockPinGlobal && !enableAppLockAfterPinSetup) "Change App Lock PIN" else "Create App Lock PIN",
+            onSetPin = { pin ->
+                viewModel.setAppLockPin(pin)
+                if (enableAppLockAfterPinSetup) {
+                    viewModel.setAppLockEnabled(true)
+                }
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (enableAppLockAfterPinSetup) "App Lock enabled" else "App Lock PIN updated",
+                    )
+                }
+            },
+            onVerifyPin = { false },
+            onBiometricUnlocked = {},
+            onDismiss = {
+                showAppLockPinSetupDialog = false
+                enableAppLockAfterPinSetup = false
+            },
+        )
+    }
+
+    if (showAppLockDisableVerifyDialog) {
+        VaultPinDialog(
+            isSettingUp = false,
+            biometricEnabled = appLockBiometricGlobal,
+            titleOverride = "Disable App Lock",
+            onSetPin = {},
+            onVerifyPin = { pin ->
+                val ok = viewModel.verifyAppLockPin(pin)
+                if (ok) {
+                    viewModel.setAppLockEnabled(false)
+                    coroutineScope.launch { snackbarHostState.showSnackbar("App Lock disabled") }
+                }
+                ok
+            },
+            onBiometricUnlocked = {
+                showAppLockDisableVerifyDialog = false
+                viewModel.setAppLockEnabled(false)
+                coroutineScope.launch { snackbarHostState.showSnackbar("App Lock disabled") }
+            },
+            getLockoutRemainingMs = { viewModel.getAppLockLockoutRemainingMs() },
+            onDismiss = { showAppLockDisableVerifyDialog = false },
+        )
     }
 
     pendingPlaylistItem?.let { item ->
@@ -1419,6 +1527,7 @@ fun VeloPlayRoot(
         VaultPinDialog(
             isSettingUp = vaultDialogSetupMode,
             biometricEnabled = vaultBiometricEnabled,
+            titleOverride = if (pendingRemovePinAuth) "Verify PIN to Remove Lock" else null,
             onSetPin = { pin ->
                 viewModel.setVaultPin(pin)
                 if (pendingOpenVaultAfterAuth) {
@@ -1428,15 +1537,27 @@ fun VeloPlayRoot(
             },
             onVerifyPin = { pin ->
                 val ok = viewModel.verifyVaultPin(pin)
-                if (ok && pendingOpenVaultAfterAuth) {
-                    pendingOpenVaultAfterAuth = false
-                    viewModel.openVaultScreen()
+                if (ok) {
+                    if (pendingRemovePinAuth) {
+                        pendingRemovePinAuth = false
+                        viewModel.ensureVaultLoaded()
+                        vaultRemoveError = null
+                        showVaultRemovePinSafety = true
+                    } else if (pendingOpenVaultAfterAuth) {
+                        pendingOpenVaultAfterAuth = false
+                        viewModel.openVaultScreen()
+                    }
                 }
                 ok
             },
             onBiometricUnlocked = {
                 viewModel.setVaultUnlocked(true)
-                if (pendingOpenVaultAfterAuth) {
+                if (pendingRemovePinAuth) {
+                    pendingRemovePinAuth = false
+                    viewModel.ensureVaultLoaded()
+                    vaultRemoveError = null
+                    showVaultRemovePinSafety = true
+                } else if (pendingOpenVaultAfterAuth) {
                     pendingOpenVaultAfterAuth = false
                     viewModel.openVaultScreen()
                 } else {
@@ -1446,9 +1567,131 @@ fun VeloPlayRoot(
             },
             onDismiss = {
                 pendingOpenVaultAfterAuth = false
+                pendingRemovePinAuth = false
                 showVaultPinDialog = false
             },
             getLockoutRemainingMs = { viewModel.getVaultLockoutRemainingMs() },
+        )
+    }
+
+    if (showVaultRemovePinSafety) {
+        val vaultIndexState by viewModel.vaultIndex.collectAsStateWithLifecycle()
+        val vaultProgressState by viewModel.vaultProgress.collectAsStateWithLifecycle()
+        val hasPersistedData = remember(vaultIndexState.entries.size, showVaultRemovePinSafety) {
+            viewModel.vaultStorage.hasPersistedVaultData()
+        }
+        VaultRemovePinSafetyDialog(
+            encryptedFileCount = vaultIndexState.entries.size,
+            hasPersistedData = hasPersistedData,
+            isBusy = vaultRemoveBusy,
+            progressFraction = vaultProgressState.fraction,
+            progressLabel = vaultProgressState.label.ifBlank { vaultProgressState.detail },
+            errorText = vaultRemoveError,
+            onRestoreAllAndRemovePin = {
+                val entriesToRestore = vaultIndexState.entries.toList()
+                if (entriesToRestore.isEmpty()) {
+                    vaultRemoveError = "No indexed files found to restore. Export a backup instead."
+                    return@VaultRemovePinSafetyDialog
+                }
+                vaultRemoveBusy = true
+                vaultRemoveError = null
+                coroutineScope.launch {
+                    val res = viewModel.vaultStorage.restoreEntries(
+                        entries = entriesToRestore,
+                        deleteAfterRestore = true,
+                    )
+                    vaultRemoveBusy = false
+                    val remaining = viewModel.vaultIndex.value.entries.size
+                    when {
+                        res is VaultOperationResult.Success && remaining == 0 -> {
+                            viewModel.clearVaultPin()
+                            showVaultRemovePinSafety = false
+                            viewModel.scanMedia()
+                            snackbarHostState.showSnackbar("All files restored and Vault PIN removed")
+                        }
+                        res is VaultOperationResult.Success -> {
+                            vaultRemoveError = "$remaining file(s) still remain in Vault. PIN was kept active."
+                        }
+                        res is VaultOperationResult.Failure -> {
+                            vaultRemoveError = "${res.message} PIN was kept active to protect your files."
+                        }
+                    }
+                }
+            },
+            onExportBackupAndRemovePin = {
+                clearPinAfterBackupExport = true
+                vaultRemoveError = null
+                launchExportVaultBackup()
+            },
+            onConfirmEmptyRemovePin = {
+                viewModel.clearVaultPin()
+                showVaultRemovePinSafety = false
+                coroutineScope.launch { snackbarHostState.showSnackbar("Vault PIN removed") }
+            },
+            onDismiss = {
+                if (!vaultRemoveBusy) {
+                    clearPinAfterBackupExport = false
+                    vaultRemoveError = null
+                    showVaultRemovePinSafety = false
+                }
+            },
+        )
+    }
+
+    if (showVaultMissingPinRecovery) {
+        val vaultIndexState by viewModel.vaultIndex.collectAsStateWithLifecycle()
+        val vaultProgressState by viewModel.vaultProgress.collectAsStateWithLifecycle()
+        VaultMissingPinRecoveryDialog(
+            encryptedFileCount = vaultIndexState.entries.size,
+            isBusy = vaultRemoveBusy,
+            progressFraction = vaultProgressState.fraction,
+            progressLabel = vaultProgressState.label.ifBlank { vaultProgressState.detail },
+            errorText = vaultRemoveError,
+            onSetNewPin = {
+                showVaultMissingPinRecovery = false
+                pendingOpenVaultAfterAuth = true
+                pendingRemovePinAuth = false
+                vaultDialogSetupMode = true
+                showVaultPinDialog = true
+            },
+            onRestoreAllFiles = {
+                val entriesToRestore = vaultIndexState.entries.toList()
+                if (entriesToRestore.isEmpty()) {
+                    vaultRemoveError = "No indexed files found to restore."
+                    return@VaultMissingPinRecoveryDialog
+                }
+                vaultRemoveBusy = true
+                vaultRemoveError = null
+                coroutineScope.launch {
+                    val res = viewModel.vaultStorage.restoreEntries(
+                        entries = entriesToRestore,
+                        deleteAfterRestore = true,
+                    )
+                    vaultRemoveBusy = false
+                    when (res) {
+                        is VaultOperationResult.Success -> {
+                            viewModel.scanMedia()
+                            if (viewModel.vaultIndex.value.entries.isEmpty()) {
+                                showVaultMissingPinRecovery = false
+                            }
+                            snackbarHostState.showSnackbar(res.message)
+                        }
+                        is VaultOperationResult.Failure -> {
+                            vaultRemoveError = res.message
+                        }
+                    }
+                }
+            },
+            onExportBackup = {
+                clearPinAfterBackupExport = false
+                launchExportVaultBackup()
+            },
+            onDismiss = {
+                if (!vaultRemoveBusy) {
+                    vaultRemoveError = null
+                    showVaultMissingPinRecovery = false
+                }
+            },
         )
     }
 
@@ -1459,19 +1702,35 @@ fun VeloPlayRoot(
             titleOverride = "Set Backup PIN",
             onSetPin = { pin ->
                 pendingVaultBackupExportUri = null
+                val shouldClearPin = clearPinAfterBackupExport
+                clearPinAfterBackupExport = false
                 coroutineScope.launch {
                     val res = viewModel.vaultStorage.exportEncryptedBackup(exportUri, pin)
-                    snackbarHostState.showSnackbar(
-                        when (res) {
-                            is VaultOperationResult.Success -> res.message
-                            is VaultOperationResult.Failure -> res.message
-                        },
-                    )
+                    when (res) {
+                        is VaultOperationResult.Success -> {
+                            if (shouldClearPin) {
+                                viewModel.clearVaultPin()
+                                showVaultRemovePinSafety = false
+                                snackbarHostState.showSnackbar("Backup saved and Vault PIN removed (key preserved)")
+                            } else {
+                                snackbarHostState.showSnackbar(res.message)
+                            }
+                        }
+                        is VaultOperationResult.Failure -> {
+                            if (shouldClearPin) {
+                                vaultRemoveError = "Backup failed: ${res.message}. PIN was kept active."
+                            }
+                            snackbarHostState.showSnackbar(res.message)
+                        }
+                    }
                 }
             },
             onVerifyPin = { true },
             onBiometricUnlocked = {},
-            onDismiss = { pendingVaultBackupExportUri = null },
+            onDismiss = {
+                pendingVaultBackupExportUri = null
+                clearPinAfterBackupExport = false
+            },
         )
     }
 
@@ -2218,6 +2477,7 @@ private fun SettingsTabHost(
     snackbarHostState: SnackbarHostState,
     onRequestAllFilesAccess: () -> Unit,
     onSetupVaultPin: () -> Unit,
+    onRequestRemoveVaultPin: () -> Unit,
     onOpenNetworkStream: () -> Unit,
     onImportM3u: () -> Unit,
     onExportM3u: () -> Unit,
@@ -2228,6 +2488,9 @@ private fun SettingsTabHost(
     onOpenThemes: () -> Unit = {},
     onOpenEqualizer: () -> Unit = {},
     onOpenVault: () -> Unit = {},
+    onSetupAppLockPin: () -> Unit = {},
+    onChangeAppLockPin: () -> Unit = {},
+    onDisableAppLockRequest: () -> Unit = {},
     onExportVaultBackup: () -> Unit = {},
     onImportVaultBackup: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -2250,6 +2513,8 @@ private fun SettingsTabHost(
     val vaultBiometricEnabled by viewModel.vaultBiometricEnabled.collectAsStateWithLifecycle()
     val vaultFlagSecureEnabled by viewModel.vaultFlagSecureEnabled.collectAsStateWithLifecycle()
     val vaultAutoLockSeconds by viewModel.vaultAutoLockSeconds.collectAsStateWithLifecycle()
+    val hasAppLockPin by viewModel.hasAppLockPin.collectAsStateWithLifecycle()
+    val appLockBiometricEnabled by viewModel.appLockBiometricEnabled.collectAsStateWithLifecycle()
     val selfTestState by viewModel.selfTestState.collectAsStateWithLifecycle()
     val thumbnailCacheBytes by viewModel.thumbnailCacheBytes.collectAsStateWithLifecycle()
     val cacheBreakdown by viewModel.cacheBreakdown.collectAsStateWithLifecycle()
@@ -2315,6 +2580,9 @@ private fun SettingsTabHost(
         onToggleGestureTripleTap = { viewModel.setGestureTripleTapEnabled(it) },
         onToggleGestureTwoFingerSpeed = { viewModel.setGestureTwoFingerSpeedEnabled(it) },
         onToggleGestureTwoFingerMute = { viewModel.setGestureTwoFingerMuteEnabled(it) },
+        onToggleGestureSwipeDownMinimize = { viewModel.setGestureSwipeDownMinimizeEnabled(it) },
+        onToggleGestureAudioSwipe = { viewModel.setGestureAudioSwipeEnabled(it) },
+        onToggleGestureAudioLongPressQueue = { viewModel.setGestureAudioLongPressQueueEnabled(it) },
         onGestureSensitivityChange = { viewModel.setGestureSensitivity(it) },
         onToggleRememberBrightness = { viewModel.setRememberBrightness(it) },
         onToggleShowHiddenFiles = { enabled ->
@@ -2359,12 +2627,52 @@ private fun SettingsTabHost(
         onSelectAudioPlayerStyle = { viewModel.setAudioPlayerStyle(it) },
         onSetupVaultPin = onSetupVaultPin,
         onToggleVaultBiometric = { viewModel.setVaultBiometricEnabled(it) },
-        onClearVaultPin = {
-            viewModel.clearVaultPin()
-            coroutineScope.launch { snackbarHostState.showSnackbar("Vault PIN removed") }
-        },
+        onClearVaultPin = onRequestRemoveVaultPin,
         vaultFlagSecureEnabled = vaultFlagSecureEnabled,
         vaultAutoLockSeconds = vaultAutoLockSeconds,
+        hasAppLockPin = hasAppLockPin,
+        appLockBiometricEnabled = appLockBiometricEnabled,
+        onToggleAppLock = { wantEnable ->
+            if (wantEnable) {
+                if (hasAppLockPin) {
+                    viewModel.setAppLockEnabled(true)
+                    coroutineScope.launch { snackbarHostState.showSnackbar("App Lock enabled") }
+                } else {
+                    onSetupAppLockPin()
+                }
+            } else {
+                onDisableAppLockRequest()
+            }
+        },
+        onToggleAppLockBiometric = { viewModel.setAppLockBiometricEnabled(it) },
+        onChangeAppLockPin = onChangeAppLockPin,
+        onToggleAppFlagSecure = { enabled ->
+            viewModel.setAppFlagSecureEnabled(enabled)
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar(
+                    if (enabled) "Recents preview & screenshots blocked"
+                    else "Recents preview allowed (Vault stays protected)",
+                )
+            }
+        },
+        onToggleHistoryEnabled = { enabled ->
+            viewModel.setHistoryEnabled(enabled)
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar(
+                    if (enabled) "Playback history enabled"
+                    else "Playback history paused",
+                )
+            }
+        },
+        onClearHistoryAndCache = {
+            viewModel.clearHistoryAndCache(context) { freed ->
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar(
+                        "Cleared history & ${formatFileSize(freed).ifBlank { "0 KB" }} cache",
+                    )
+                }
+            }
+        },
         onToggleVaultFlagSecure = { viewModel.setVaultFlagSecureEnabled(it) },
         onSelectVaultAutoLockSeconds = { viewModel.setVaultAutoLockSeconds(it) },
         onOpenVault = onOpenVault,
@@ -2462,12 +2770,17 @@ private fun AudioPlayerOverlayHost(
     val volumeBoostPercent by viewModel.volumeBoostPercentFlow.collectAsStateWithLifecycle()
     val audioPlayerStyle by viewModel.audioPlayerStyle.collectAsStateWithLifecycle()
     val doubleTapSeekSec by viewModel.doubleTapSeekSec.collectAsStateWithLifecycle()
+    val playbackPrefs by viewModel.playbackPreferences.collectAsStateWithLifecycle()
     val visualizerStyle by viewModel.visualizerStyle.collectAsStateWithLifecycle()
     val visualizerSensitivity by viewModel.visualizerSensitivity.collectAsStateWithLifecycle()
     val favoriteUris by viewModel.favoriteUris.collectAsStateWithLifecycle()
     val mediaTagsMap by viewModel.mediaTagsMap.collectAsStateWithLifecycle()
 
     val currentItem = playbackState.currentItem
+    val currentAudioUri = currentItem?.uri.orEmpty()
+    val audioBookmarks by remember(currentAudioUri) {
+        viewModel.observeVideoBookmarks(currentAudioUri)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
     val isFav = currentItem?.let { favoriteUris.contains(it.uri) } ?: false
     val tagOverride = currentItem?.let { mediaTagsMap[it.uri] }
 
@@ -2477,6 +2790,11 @@ private fun AudioPlayerOverlayHost(
         volumeBoostPercent = volumeBoostPercent,
         playerStyle = audioPlayerStyle,
         doubleTapSeekSec = doubleTapSeekSec,
+        doubleTapSeekEnabled = playbackPrefs.gestureDoubleTapSeekEnabled,
+        audioSwipeEnabled = playbackPrefs.gestureAudioSwipeEnabled,
+        audioLongPressQueueEnabled = playbackPrefs.gestureAudioLongPressQueueEnabled,
+        swipeDownMinimizeEnabled = playbackPrefs.gestureSwipeDownMinimizeEnabled,
+        gestureSensitivity = playbackPrefs.gestureSensitivity,
         visualizerEnabled = visualizerEnabled,
         visualizerStyle = visualizerStyle,
         visualizerSensitivity = visualizerSensitivity,
@@ -2513,6 +2831,11 @@ private fun AudioPlayerOverlayHost(
         onOpenSleepTimer = onOpenSleepTimer,
         onSwitchToVideo = { viewModel.playerController.openVideoSurface() },
         onSetSpeed = { viewModel.playerController.setPlaybackSpeed(it) },
+        bookmarks = audioBookmarks,
+        onAddBookmark = { label, posMs ->
+            if (currentAudioUri.isNotBlank()) viewModel.addVideoBookmark(currentAudioUri, posMs, label)
+        },
+        onDeleteBookmark = { id -> viewModel.deleteVideoBookmark(id) },
     )
 }
 
@@ -2538,6 +2861,11 @@ private fun VideoPlayerOverlayHost(
     val useTextureView by viewModel.useTextureView.collectAsStateWithLifecycle()
     val playbackPrefs by viewModel.playbackPreferences.collectAsStateWithLifecycle()
 
+    val currentVideoUri = playbackState.currentItem?.uri.orEmpty()
+    val videoBookmarks by remember(currentVideoUri) {
+        viewModel.observeVideoBookmarks(currentVideoUri)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
     VideoPlayerScreen(
         player = playerInstance,
         playbackState = playbackState,
@@ -2561,10 +2889,16 @@ private fun VideoPlayerOverlayHost(
         tripleTapEnabled = playbackPrefs.gestureTripleTapEnabled,
         twoFingerSpeedEnabled = playbackPrefs.gestureTwoFingerSpeedEnabled,
         twoFingerMuteEnabled = playbackPrefs.gestureTwoFingerMuteEnabled,
+        swipeDownMinimizeEnabled = playbackPrefs.gestureSwipeDownMinimizeEnabled,
         gestureSensitivity = playbackPrefs.gestureSensitivity,
         rememberBrightness = playbackPrefs.rememberBrightness,
         savedBrightness = playbackPrefs.savedBrightness,
         onBrightnessCommit = { viewModel.setSavedBrightness(it) },
+        bookmarks = videoBookmarks,
+        onAddBookmark = { label, posMs ->
+            if (currentVideoUri.isNotBlank()) viewModel.addVideoBookmark(currentVideoUri, posMs, label)
+        },
+        onDeleteBookmark = { id -> viewModel.deleteVideoBookmark(id) },
         inPipMode = inPipMode,
         onCycleDecoderMode = {
             viewModel.cycleDecoderMode()
@@ -2627,25 +2961,21 @@ private fun VideoPlayerOverlayHost(
 }
 
 @Composable
-private fun CustomVolumeHudHost(
+private fun AppVolumePillHost(
     viewModel: MainViewModel,
+    isAudioPlayer: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val volumeHudState by viewModel.volumeHudState.collectAsStateWithLifecycle()
     val volumeBoostPercent by viewModel.volumeBoostPercentFlow.collectAsStateWithLifecycle()
 
-    CustomVolumeHud(
+    com.example.ui.components.AppVolumePill(
         visible = volumeHudState.visible,
         systemVolume = volumeHudState.systemVolume,
         maxSystemVolume = volumeHudState.maxSystemVolume,
         isMuted = volumeHudState.isMuted,
         volumeBoostPercent = volumeBoostPercent,
-        onVolumeChange = { level -> viewModel.setCustomSystemVolume(context, level) },
-        onBoostChange = { pct -> viewModel.setVolumeBoostPercent(pct) },
-        onBoostDrag = { pct -> viewModel.dragVolumeBoostPercent(pct) },
-        onBoostCommit = { pct -> viewModel.commitVolumeBoostPercent(pct) },
-        onToggleMute = { viewModel.toggleCustomVolumeMute(context) },
+        isAudioPlayer = isAudioPlayer,
         modifier = modifier,
     )
 }
@@ -2815,7 +3145,7 @@ private fun PrivateVaultOverlayHost(
     val vaultLastError by viewModel.vaultLastError.collectAsStateWithLifecycle()
     val vaultFirstNoticeDismissed by viewModel.vaultFirstNoticeDismissed.collectAsStateWithLifecycle()
     val hasVaultPin by viewModel.hasVaultPin.collectAsStateWithLifecycle()
-    val vaultFlagSecureEnabled by viewModel.vaultFlagSecureEnabled.collectAsStateWithLifecycle()
+    val playbackPrefs by viewModel.playbackPreferences.collectAsStateWithLifecycle()
 
     BackHandler(onBack = onClose)
 
@@ -2873,7 +3203,8 @@ private fun PrivateVaultOverlayHost(
             onImportBackup = onImportVaultBackup,
             onShowMessage = { msg -> coroutineScope.launch { snackbarHostState.showSnackbar(msg) } },
             onSetPickingFiles = { picking -> viewModel.isPickingVaultFiles = picking },
-            applyFlagSecure = vaultFlagSecureEnabled,
+            applyFlagSecure = true,
+            keepSecureOnDispose = playbackPrefs.appFlagSecureEnabled,
             errorMessage = vaultLastError,
             onRetryLoad = { viewModel.retryLoadVault() },
             onBack = onClose,
