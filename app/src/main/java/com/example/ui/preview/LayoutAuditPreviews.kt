@@ -300,8 +300,8 @@ private fun PreviewAuditRtl() {
     PreviewShell(themeId = AppThemeId.QIBLA_GOLD, rtl = true) {
         Column(modifier = Modifier.fillMaxWidth()) {
             ThemedTopBar(
-                title = "ویلو پلے",
-                subtitle = "14 ویڈیوز • 48 نغمات",
+                title = "VeloPlay",
+                subtitle = "14 videos • 48 tracks",
                 leadingContent = {
                     Box(
                         modifier = Modifier
@@ -311,8 +311,8 @@ private fun PreviewAuditRtl() {
                     )
                 },
                 actions = {
-                    IconButton(onClick = {}) { Icon(Icons.Rounded.Search, "تلاش") }
-                    IconButton(onClick = {}) { Icon(Icons.Rounded.MoreVert, "مزید") }
+                    IconButton(onClick = {}) { Icon(Icons.Rounded.Search, "Search") }
+                    IconButton(onClick = {}) { Icon(Icons.Rounded.MoreVert, "More") }
                 },
             )
             PreviewTabRowSample()

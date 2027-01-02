@@ -74,7 +74,7 @@ fun LyricsTagEditorSheet(
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
-                label = { Text("Title / عنوان") },
+                label = { Text("Title") },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -82,7 +82,7 @@ fun LyricsTagEditorSheet(
             OutlinedTextField(
                 value = artist,
                 onValueChange = { artist = it },
-                label = { Text("Artist / قاری یا نعت خواں") },
+                label = { Text("Artist") },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -102,7 +102,7 @@ fun LyricsTagEditorSheet(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.EditNote, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Lyrics / کلام")
+                        Text("Lyrics")
                     }
                 },
                 minLines = 5,

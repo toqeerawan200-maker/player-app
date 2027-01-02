@@ -96,9 +96,9 @@ fun VideoToAudioConverterCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Video to Audio Converter", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "ویڈیو سے آڈیو نکالیں (.m4a AAC لاس لیس)",
-                        fontFamily = NotoNaskhArabicFamily,
-                        fontSize = 12.sp,
+                        text = "Extract audio track (.m4a AAC lossless)",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.secondary,
                     )
                 }

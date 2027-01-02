@@ -174,7 +174,6 @@ fun SettingsScreen(
     onToggleRememberBrightness: (Boolean) -> Unit = {},
     onToggleVideoNightMode: (Boolean) -> Unit = {},
     onVideoNightModeIntensityChange: (Float) -> Unit = {},
-    onSelectVideoNightModeGesture: (com.example.data.model.VideoNightModeGesture) -> Unit = {},
     onToggleShowHiddenFiles: (Boolean) -> Unit,
     onToggleBackgroundAudio: (Boolean) -> Unit = {},
     onToggleReplayGain: (Boolean) -> Unit = {},
@@ -247,13 +246,12 @@ fun SettingsScreen(
         activeTheme.name,
         hdrSupported,
         playbackPrefs.videoNightModeEnabled,
-        playbackPrefs.videoNightModeGesture,
     ) {
         listOf(
-            SettingsSearchEntry("Themes / تھیمز", "Change app colors and theme: ${activeTheme.name}", 0, Icons.Rounded.Palette, onOpenThemes),
+            SettingsSearchEntry("Themes", "Change app colors and theme: ${activeTheme.name}", 0, Icons.Rounded.Palette, onOpenThemes),
             SettingsSearchEntry("Follow System Dark / Light", "Automatically switch dark and light theme", 0, Icons.Rounded.Palette),
-            SettingsSearchEntry("Font Size / فونٹ سائز", "Adjust text scaling across the app", 0, Icons.Rounded.Palette),
-            SettingsSearchEntry("Bold Text / بولڈ متن", "Make text heavier and easier to read", 0, Icons.Rounded.Palette),
+            SettingsSearchEntry("Font Size", "Adjust text scaling across the app", 0, Icons.Rounded.Palette),
+            SettingsSearchEntry("Bold Text", "Make text heavier and easier to read", 0, Icons.Rounded.Palette),
             SettingsSearchEntry("Show Bottom Tab Labels", "Show or hide labels under bottom navigation icons", 0, Icons.Rounded.Palette),
             SettingsSearchEntry("Resume Playback", "Continue videos and audio from last position", 1, Icons.Rounded.PlayArrow),
             SettingsSearchEntry("Background Audio", "Keep playing audio when leaving the app", 1, Icons.Rounded.PlayArrow),
@@ -265,34 +263,34 @@ fun SettingsScreen(
             SettingsSearchEntry("Video Decoder", "Choose HW+ Auto, Hardware, or Software decoding", 1, Icons.Rounded.PlayArrow),
             SettingsSearchEntry(
                 "HDR Mode",
-                if (hdrSupported) "Control HDR display output and tone mapping" else "اس آلے پر HDR سپورٹ نہیں",
+                if (hdrSupported) "Control HDR display output and tone mapping" else "HDR not supported on this device (tone-map to SDR available)",
                 1,
                 Icons.Rounded.PlayArrow,
             ),
             SettingsSearchEntry("Audio Player Style", "Switch album art, disc, minimal or spectrum layout", 1, Icons.Rounded.PlayArrow),
-            SettingsSearchEntry("گیسٹرز (Gestures)", "والیم اور برائٹنیس، نائٹ موڈ، ڈبل ٹیپ سیک اور اسپیڈ گیسٹرز", 2, Icons.Rounded.TouchApp),
-            SettingsSearchEntry("ویڈیو نائٹ موڈ (Night Mode)", "Warm blue-light filter, intensity slider (0–100%), and edge swipe gesture", 2, Icons.Rounded.Bedtime),
-            SettingsSearchEntry("Night Mode Gesture / نائٹ موڈ گیسٹر", "Configure right edge swipe, left edge swipe, or off", 2, Icons.Rounded.Bedtime),
-            SettingsSearchEntry("Double-Tap Seek / ڈبل ٹیپ", "Seconds skipped on double tap (5s, 10s, 15s, 30s)", 2, Icons.Rounded.TouchApp),
-            SettingsSearchEntry("Long-Press Speed", "Temporary hold playback speed (1.5x to 4x)", 2, Icons.Rounded.TouchApp),
-            SettingsSearchEntry("Left Swipe Brightness / برائٹنیس", "Adjust screen brightness by dragging left side", 2, Icons.Rounded.TouchApp),
-            SettingsSearchEntry("Right Swipe Volume & Boost / والیم", "Adjust volume and boost by dragging right side", 2, Icons.Rounded.TouchApp),
+            SettingsSearchEntry("Gestures", "Volume & brightness swipe, double tap seek, and hold speed gestures", 2, Icons.Rounded.TouchApp),
+            SettingsSearchEntry("Video Night Mode", "Warm blue-light filter and intensity slider (0–100%)", 2, Icons.Rounded.Bedtime),
+            SettingsSearchEntry("Double Tap Seek (10 sec)", "Seconds skipped on double tap (5s, 10s, 15s, 30s)", 2, Icons.Rounded.TouchApp),
+            SettingsSearchEntry("Speed (hold)", "Temporary hold playback speed (1.5x to 4x)", 2, Icons.Rounded.TouchApp),
+            SettingsSearchEntry("Volume & Brightness (swipe)", "Adjust brightness on left swipe and volume on right swipe", 2, Icons.Rounded.TouchApp),
+            SettingsSearchEntry("Left Swipe Brightness", "Adjust screen brightness by dragging left side", 2, Icons.Rounded.TouchApp),
+            SettingsSearchEntry("Right Swipe Volume & Boost", "Adjust volume and boost by dragging right side", 2, Icons.Rounded.TouchApp),
             SettingsSearchEntry("Horizontal Swipe Seek", "Drag horizontally to seek forward or backward", 2, Icons.Rounded.TouchApp),
             SettingsSearchEntry("Pinch to Zoom", "Zoom and pan video using two fingers", 2, Icons.Rounded.TouchApp),
             SettingsSearchEntry("Remember Brightness", "Restore last video brightness automatically", 2, Icons.Rounded.TouchApp),
             SettingsSearchEntry("Gesture Sensitivity", "Adjust swipe responsiveness for gestures", 2, Icons.Rounded.TouchApp),
-            SettingsSearchEntry("Equalizer & 300% Boost / ایکویلائزر", "Open equalizer, bass boost, and audio effects", 3, Icons.Rounded.Equalizer, onOpenEqualizer),
+            SettingsSearchEntry("Equalizer & 300% Boost", "Open equalizer, bass boost, and audio effects", 3, Icons.Rounded.Equalizer, onOpenEqualizer),
             SettingsSearchEntry("ReplayGain", "Normalize track loudness automatically", 3, Icons.Rounded.GraphicEq),
             SettingsSearchEntry("Audio Visualizer", "Animated music spectrum visualizer style", 3, Icons.Rounded.GraphicEq),
-            SettingsSearchEntry("Subtitles / سب ٹائٹلز", "Subtitle font size and background opacity", 4, Icons.Rounded.Subtitles),
-            SettingsSearchEntry("Show Hidden Files & Folders / چھپی فائلیں", "Scan hidden folders and dot files", 5, Icons.Rounded.Storage),
-            SettingsSearchEntry("Clear Cache / کیشے صاف کریں", "Free space used by thumbnails and waveform cache", 5, Icons.Rounded.Storage),
-            SettingsSearchEntry("Private Vault / پرائیویٹ ویلٹ", "Open encrypted vault protected by PIN or fingerprint", 6, Icons.Rounded.Lock, onOpenVault),
-            SettingsSearchEntry("App Lock (PIN / Biometric) / ایپ لاک", "Lock app on launch with PIN or fingerprint", 6, Icons.Rounded.Lock),
+            SettingsSearchEntry("Subtitles", "Subtitle font size and background opacity", 4, Icons.Rounded.Subtitles),
+            SettingsSearchEntry("Show Hidden Files & Folders", "Scan hidden folders and dot files", 5, Icons.Rounded.Storage),
+            SettingsSearchEntry("Clear Cache", "Free space used by thumbnails and waveform cache", 5, Icons.Rounded.Storage),
+            SettingsSearchEntry("Private Vault", "Open encrypted vault protected by PIN or fingerprint", 6, Icons.Rounded.Lock, onOpenVault),
+            SettingsSearchEntry("App Lock (PIN / Biometric)", "Lock app on launch with PIN or fingerprint", 6, Icons.Rounded.Lock),
             SettingsSearchEntry("Hide Screen in Recents (FLAG_SECURE)", "Blur or black out app preview in recent apps", 6, Icons.Rounded.Lock),
-            SettingsSearchEntry("Disable History / ہسٹری بند کریں", "Stop recording watch and play history", 6, Icons.Rounded.Lock),
-            SettingsSearchEntry("Clear History & Cache / ہسٹری صاف کریں", "Delete playback history and temporary caches", 6, Icons.Rounded.DeleteSweep),
-            SettingsSearchEntry("Language / زبان", "Switch app display language", 7, Icons.Rounded.Language),
+            SettingsSearchEntry("Disable History", "Stop recording watch and play history", 6, Icons.Rounded.Lock),
+            SettingsSearchEntry("Clear History & Cache", "Delete playback history and temporary caches", 6, Icons.Rounded.DeleteSweep),
+            SettingsSearchEntry("Language", "Switch app display language", 7, Icons.Rounded.Language),
         )
     }
 
@@ -315,7 +313,7 @@ fun SettingsScreen(
             onValueChange = { searchQuery = it },
             placeholder = {
                 Text(
-                    text = "سیٹنگز تلاش کریں...",
+                    text = "Search settings...",
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -324,7 +322,7 @@ fun SettingsScreen(
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Rounded.Search,
-                    contentDescription = "تلاش",
+                    contentDescription = "Search",
                     tint = MaterialTheme.colorScheme.primary,
                 )
             },
@@ -336,7 +334,7 @@ fun SettingsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "کلیئر کریں",
+                            contentDescription = "Clear",
                         )
                     }
                 }
@@ -369,7 +367,7 @@ fun SettingsScreen(
                             modifier = Modifier.size(36.dp),
                         )
                         Text(
-                            text = "کوئی سیٹنگ نہیں ملی",
+                            text = "No settings found",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -610,10 +608,11 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         HdrMode.entries.forEach { mode ->
+                            val isOptionEnabled = mode != HdrMode.AUTO || hdrSupported
                             FilterChip(
-                                selected = hdrSupported && playbackPrefs.hdrMode == mode,
-                                enabled = hdrSupported,
-                                onClick = { if (hdrSupported) onSelectHdrMode(mode) },
+                                selected = playbackPrefs.hdrMode == mode && isOptionEnabled,
+                                enabled = isOptionEnabled,
+                                onClick = { if (isOptionEnabled) onSelectHdrMode(mode) },
                                 label = { Text(mode.label, fontWeight = FontWeight.Bold) },
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
@@ -624,7 +623,7 @@ fun SettingsScreen(
                     if (!hdrSupported) {
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "اس آلے پر HDR سپورٹ نہیں",
+                            text = "HDR not supported on this device",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.error,
@@ -650,17 +649,17 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. گیسٹرز (Gestures)
+            // 3. Gestures
             item(key = "group_gestures", contentType = "settings_section") {
                 SettingsSectionCard(
                     icon = Icons.Rounded.TouchApp,
-                    title = "گیسٹرز",
+                    title = "Gestures",
                     testTag = "settings_card_gestures",
                 ) {
                     val volBrightOn = playbackPrefs.gestureBrightnessEnabled || playbackPrefs.gestureVolumeEnabled
                     SettingsSwitchRow(
-                        title = "والیم اور برائٹنیس (انگلی سے)",
-                        subtitle = "بائیں طرف سوائپ سے روشنی اور دائیں طرف سوائپ سے آواز بدلیں",
+                        title = "Volume & Brightness (swipe)",
+                        subtitle = "Swipe left side for brightness and right side for volume",
                         checked = volBrightOn,
                         onCheckedChange = { enabled ->
                             onToggleGestureBrightness(enabled)
@@ -669,38 +668,9 @@ fun SettingsScreen(
                         testTag = "switch_gesture_volume_brightness",
                     )
                     SettingsDivider()
-                    val nightGestureOn = playbackPrefs.videoNightModeGesture != com.example.data.model.VideoNightModeGesture.OFF
                     SettingsSwitchRow(
-                        title = "نائٹ موڈ",
-                        subtitle = "کنارے پر اوپر سے نیچے سوائپ کر کے نائٹ موڈ کی شدت بدلیں",
-                        checked = nightGestureOn,
-                        onCheckedChange = { enabled ->
-                            onSelectVideoNightModeGesture(
-                                if (enabled) com.example.data.model.VideoNightModeGesture.RIGHT_EDGE_SWIPE
-                                else com.example.data.model.VideoNightModeGesture.OFF,
-                            )
-                        },
-                        testTag = "switch_gesture_night_mode_master",
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        com.example.data.model.VideoNightModeGesture.entries.forEach { gesture ->
-                            FilterChip(
-                                selected = playbackPrefs.videoNightModeGesture == gesture,
-                                onClick = { onSelectVideoNightModeGesture(gesture) },
-                                label = { Text(gesture.urduLabel, fontWeight = FontWeight.Bold) },
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("night_gesture_${gesture.name.lowercase()}"),
-                            )
-                        }
-                    }
-                    SettingsDivider()
-                    SettingsSwitchRow(
-                        title = "ڈبل ٹیپ سیک (${doubleTapSeekSec} سیکنڈ)",
-                        subtitle = "ویڈیو کے بائیں یا دائیں دو بار ٹیپ کر کے آگے یا پیچھے جائیں",
+                        title = "Double Tap Seek ($doubleTapSeekSec sec)",
+                        subtitle = "Double tap left or right side of video to seek",
                         checked = playbackPrefs.gestureDoubleTapSeekEnabled,
                         onCheckedChange = onToggleGestureDoubleTapSeek,
                         testTag = "switch_gesture_double_tap_seek",
@@ -717,8 +687,8 @@ fun SettingsScreen(
                     }
                     SettingsDivider()
                     SettingsSwitchRow(
-                        title = "اسپیڈ (دبا کر رکھنا)",
-                        subtitle = "اسکرین دبا کر رکھنے سے عارضی تیز رفتار پلے بیک چلائیں",
+                        title = "Speed (hold)",
+                        subtitle = "Press and hold video for temporary faster playback",
                         checked = playbackPrefs.gestureLongPressSpeedEnabled,
                         onCheckedChange = onToggleGestureLongPressSpeed,
                         testTag = "switch_gesture_long_press_speed",
@@ -736,13 +706,13 @@ fun SettingsScreen(
 
                     SettingsDivider()
                     SettingsSwitchRow(
-                        title = "ویڈیو نائٹ موڈ (Night Mode)",
-                        subtitle = "گرم فلٹر اور ہلکا اندھیرا آن یا بند کریں",
+                        title = "Video Night Mode",
+                        subtitle = "Apply a warm blue-light filter and subtle dimming",
                         checked = playbackPrefs.videoNightModeEnabled,
                         onCheckedChange = onToggleVideoNightMode,
                         testTag = "switch_video_night_mode",
                     )
-                    SettingsOptionLabel("نائٹ موڈ شدت: ${(playbackPrefs.videoNightModeIntensity * 100).roundToInt()}%")
+                    SettingsOptionLabel("Night Mode Intensity: ${(playbackPrefs.videoNightModeIntensity * 100).roundToInt()}%")
                     Slider(
                         value = playbackPrefs.videoNightModeIntensity.coerceIn(0f, 1f),
                         onValueChange = onVideoNightModeIntensityChange,
@@ -751,7 +721,7 @@ fun SettingsScreen(
                     )
 
                     SettingsDivider()
-                    SettingsOptionLabel("مزید گیسٹرز")
+                    SettingsOptionLabel("More Gestures")
                     Spacer(Modifier.height(4.dp))
                     SettingsSwitchRow(
                         title = "Left Swipe Brightness",

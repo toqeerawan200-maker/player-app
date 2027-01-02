@@ -1359,10 +1359,6 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { repo.setVideoNightModeIntensity(intensity.coerceIn(0f, 1f)) }
     }
 
-    fun setVideoNightModeGesture(gesture: com.example.data.model.VideoNightModeGesture) {
-        viewModelScope.launch { repo.setVideoNightModeGesture(gesture) }
-    }
-
     fun commitVideoNightMode(enabled: Boolean, intensity: Float) {
         viewModelScope.launch {
             repo.setVideoNightModeEnabled(enabled)

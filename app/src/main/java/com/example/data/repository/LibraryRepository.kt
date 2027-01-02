@@ -286,7 +286,6 @@ class LibraryRepository(
     suspend fun setSavedBrightness(brightness: Float) = settings.setSavedBrightness(brightness)
     suspend fun setVideoNightModeEnabled(enabled: Boolean) = settings.setVideoNightModeEnabled(enabled)
     suspend fun setVideoNightModeIntensity(intensity: Float) = settings.setVideoNightModeIntensity(intensity)
-    suspend fun setVideoNightModeGesture(gesture: com.example.data.model.VideoNightModeGesture) = settings.setVideoNightModeGesture(gesture)
     suspend fun setAppThemeId(themeId: String) = settings.setAppThemeId(themeId)
     suspend fun migrateLegacyGreenDefaultIfNeeded() = settings.migrateLegacyGreenDefaultIfNeeded()
     suspend fun setThemeFollowSystemLightDark(follow: Boolean) = settings.setThemeFollowSystemLightDark(follow)

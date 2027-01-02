@@ -155,11 +155,11 @@ fun VolumeBoostCard(
                     }
                     Text(
                         text = when {
-                            isMuted -> "Muted • صرف پلے بیک میں"
-                            isMaxBoost -> "Extreme DSP + Soft Limiter • صرف پلے بیک میں"
-                            isHighBoost -> "Above 150% • Soft limiter فعال • صرف پلے بیک میں"
-                            displayBoost > 100 -> "PCM Gain + Loudness فعال • صرف پلے بیک میں"
-                            else -> "Normal 0–100% output • صرف پلے بیک میں"
+                            isMuted -> "Muted"
+                            isMaxBoost -> "Extreme DSP + Soft Limiter"
+                            isHighBoost -> "Above 150% • Soft limiter active"
+                            displayBoost > 100 -> "PCM Gain + Loudness active"
+                            else -> "Normal 0–100% output"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isHighBoost) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,

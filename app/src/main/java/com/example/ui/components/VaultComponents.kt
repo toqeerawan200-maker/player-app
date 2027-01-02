@@ -372,25 +372,11 @@ fun VaultRemovePinSafetyDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Text(
-                        text = "خبردار: آپ کے والٹ میں انکرپٹڈ فائلیں محفوظ ہیں۔ پن ہٹانے سے پہلے تمام فائلیں لائبریری میں واپس لائیں یا انکرپٹڈ بیک اپ محفوظ کریں۔ انکرپٹڈ فائلیں موجود ہوتے ہوئے خفیہ کلید کبھی حذف نہیں کی جاتی۔",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 } else {
                     Text(
                         text = "Your Vault is empty. Remove the PIN lock? You can set a new PIN anytime later.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "آپ کا والٹ خالی ہے۔ کیا آپ پن لاک ہٹانا چاہتے ہیں؟ آپ بعد میں کبھی بھی نیا پن لگا سکتے ہیں۔",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
 
@@ -515,13 +501,6 @@ fun VaultMissingPinRecoveryDialog(
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = "والٹ میں انکرپٹڈ فائلیں موجود ہیں لیکن کوئی پن سیٹ نہیں ہے۔ اپنی فائلیں محفوظ رکھنے کے لیے نیا پن لگائیں، لائبریری میں واپس لائیں، یا بیک اپ بنائیں۔",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.fillMaxWidth(),
                 )
                 if (isBusy) {
                     Text(

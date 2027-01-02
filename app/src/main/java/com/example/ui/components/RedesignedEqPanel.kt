@@ -789,12 +789,6 @@ fun RedesignedEqualizerPanel(
                     fontWeight = FontWeight.Bold,
                     color = theme.colors.onSurface,
                 )
-                Text(
-                    text = "صرف پلے بیک میں",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = theme.colors.primary,
-                )
                 Spacer(Modifier.height(2.dp))
 
                 // Output Device Picker Row
@@ -834,12 +828,12 @@ fun RedesignedEqualizerPanel(
                 }
 
                 Spacer(Modifier.height(6.dp))
-                EqToggleItem("Per-song / folder EQ memory", "ہر گانے یا فولڈر کے لیے ایکولائزر ترتیب یاد رکھے", active.perMediaMemoryEnabled, onTogglePerMediaMemory)
-                EqToggleItem("Mono audio", "بائیں اور دائیں آواز کو ایک متوازن چینل میں ملائے", active.monoEnabled, onToggleMono)
-                EqToggleItem("Karaoke / Vocal Reduce", "درمیانی گلوکاری کم کرے (بہترین اثر صرف اسٹیریو پر)", active.vocalReduceEnabled, onToggleVocalReduce)
-                EqToggleItem("Voice clarity boost", "تقریر اور مکالموں کو صاف اور نمایاں کرے", active.voiceClarity, onToggleVoiceClarity)
-                EqToggleItem("Night mode compressor", "تیز آوازیں دھیمی اور ہلکی آوازیں واضح کرے", active.nightMode, onToggleNightMode)
-                EqToggleItem("Skip silence", "خالی خاموش حصوں کو خود بخود آگے بڑھائے", skipSilence, onToggleSkipSilence)
+                EqToggleItem("Per-song / folder EQ memory", "Remember equalizer settings per song or folder", active.perMediaMemoryEnabled, onTogglePerMediaMemory)
+                EqToggleItem("Mono audio", "Mix left and right channels into one balanced channel", active.monoEnabled, onToggleMono)
+                EqToggleItem("Karaoke / Vocal Reduce", "Reduce center vocals (best on stereo tracks)", active.vocalReduceEnabled, onToggleVocalReduce)
+                EqToggleItem("Voice clarity boost", "Enhance speech and dialogue clarity", active.voiceClarity, onToggleVoiceClarity)
+                EqToggleItem("Night mode compressor", "Soften loud peaks and lift quiet details", active.nightMode, onToggleNightMode)
+                EqToggleItem("Skip silence", "Automatically skip quiet silent sections", skipSilence, onToggleSkipSilence)
 
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 6.dp),
@@ -847,8 +841,6 @@ fun RedesignedEqualizerPanel(
                 )
                 EqLabeledSlider(
                     label = "Audio Pitch",
-                    badge = "فوری اثر",
-                    description = "آواز کا سر نیچا یا اونچا کریں • صرف پلے بیک میں",
                     valueText = "${"%.2f".format(pitch)}x",
                     valueTextProvider = { "${"%.2f".format(it)}x" },
                     value = pitch,

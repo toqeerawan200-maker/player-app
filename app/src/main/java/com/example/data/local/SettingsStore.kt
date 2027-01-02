@@ -25,7 +25,6 @@ import com.example.data.model.PlaybackPreferences
 import com.example.data.model.ReverbPreset
 import com.example.data.model.SubtitleSettings
 import com.example.data.model.ThemeMode
-import com.example.data.model.VideoNightModeGesture
 import com.example.data.model.VisualizerStyle
 import com.example.data.model.WallpaperColorTint
 import com.example.data.model.WallpaperPattern
@@ -132,7 +131,6 @@ class SettingsStore(private val context: Context) {
         val SAVED_BRIGHTNESS = floatPreferencesKey("saved_brightness")
         val VIDEO_NIGHT_MODE_ENABLED = booleanPreferencesKey("video_night_mode_enabled")
         val VIDEO_NIGHT_MODE_INTENSITY = floatPreferencesKey("video_night_mode_intensity")
-        val VIDEO_NIGHT_MODE_GESTURE = stringPreferencesKey("video_night_mode_gesture")
         val APP_THEME_ID = stringPreferencesKey("app_theme_id")
         val DEFAULT_THEME_ROYAL_MIGRATED_V1 = booleanPreferencesKey("default_theme_royal_migrated_v1")
         val THEME_FOLLOW_SYSTEM = booleanPreferencesKey("theme_follow_system_light_dark")
@@ -241,9 +239,6 @@ class SettingsStore(private val context: Context) {
         val wpTint = runCatching {
             WallpaperColorTint.valueOf(prefs[Keys.WALLPAPER_COLOR_TINT] ?: WallpaperColorTint.ACCENT.name)
         }.getOrDefault(WallpaperColorTint.ACCENT)
-        val nightGesture = runCatching {
-            VideoNightModeGesture.valueOf(prefs[Keys.VIDEO_NIGHT_MODE_GESTURE] ?: VideoNightModeGesture.RIGHT_EDGE_SWIPE.name)
-        }.getOrDefault(VideoNightModeGesture.RIGHT_EDGE_SWIPE)
 
         PlaybackPreferences(
             playWithOtherApps = prefs[Keys.PLAY_WITH_OTHER_APPS] ?: false,
@@ -294,7 +289,6 @@ class SettingsStore(private val context: Context) {
             savedBrightness = prefs[Keys.SAVED_BRIGHTNESS] ?: -1f,
             videoNightModeEnabled = prefs[Keys.VIDEO_NIGHT_MODE_ENABLED] ?: false,
             videoNightModeIntensity = (prefs[Keys.VIDEO_NIGHT_MODE_INTENSITY] ?: 0.45f).coerceIn(0f, 1f),
-            videoNightModeGesture = nightGesture,
             appThemeId = prefs[Keys.APP_THEME_ID] ?: "OTTOMAN_ROYAL",
             themeFollowSystemLightDark = prefs[Keys.THEME_FOLLOW_SYSTEM] ?: false,
             autoIslamicThemeEnabled = prefs[Keys.AUTO_ISLAMIC_THEME] ?: false,
@@ -836,10 +830,6 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setVideoNightModeIntensity(intensity: Float) {
         context.veloDataStore.edit { it[Keys.VIDEO_NIGHT_MODE_INTENSITY] = intensity.coerceIn(0f, 1f) }
-    }
-
-    suspend fun setVideoNightModeGesture(gesture: VideoNightModeGesture) {
-        context.veloDataStore.edit { it[Keys.VIDEO_NIGHT_MODE_GESTURE] = gesture.name }
     }
 
     suspend fun setAppThemeId(themeId: String) {

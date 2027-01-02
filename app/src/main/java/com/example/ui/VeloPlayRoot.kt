@@ -2590,7 +2590,6 @@ private fun SettingsTabHost(
         onGestureSensitivityChange = { viewModel.setGestureSensitivity(it) },
         onToggleVideoNightMode = { viewModel.setVideoNightModeEnabled(it) },
         onVideoNightModeIntensityChange = { viewModel.setVideoNightModeIntensity(it) },
-        onSelectVideoNightModeGesture = { viewModel.setVideoNightModeGesture(it) },
         onToggleRememberBrightness = { viewModel.setRememberBrightness(it) },
         onToggleShowHiddenFiles = { enabled ->
             viewModel.setShowHiddenFiles(enabled)
@@ -2904,7 +2903,6 @@ private fun VideoPlayerOverlayHost(
         onBrightnessCommit = { viewModel.setSavedBrightness(it) },
         videoNightModeEnabled = playbackPrefs.videoNightModeEnabled,
         videoNightModeIntensity = playbackPrefs.videoNightModeIntensity,
-        videoNightModeGesture = playbackPrefs.videoNightModeGesture,
         onVideoNightModeCommit = { enabled, intensity ->
             viewModel.commitVideoNightMode(enabled, intensity)
         },
@@ -2922,8 +2920,10 @@ private fun VideoPlayerOverlayHost(
         },
         onCycleHdrMode = {
             if (!com.example.ui.util.isDeviceHdrSupported(context)) {
+                val next = if (playbackPrefs.hdrMode == HdrMode.FORCE_SDR) HdrMode.OFF else HdrMode.FORCE_SDR
+                viewModel.setHdrMode(next)
                 coroutineScope.launch {
-                    snackbarHostState.showSnackbar("اس آلے پر HDR سپورٹ نہیں")
+                    snackbarHostState.showSnackbar("HDR not supported on this device • Mode: ${next.label}")
                 }
             } else {
                 val entries = HdrMode.entries

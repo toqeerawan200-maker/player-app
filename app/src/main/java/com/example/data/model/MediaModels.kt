@@ -62,12 +62,6 @@ enum class HdrMode(val label: String) {
     OFF("Off"),
 }
 
-enum class VideoNightModeGesture(val label: String, val urduLabel: String) {
-    RIGHT_EDGE_SWIPE("Right Edge Swipe", "دائیں کنارے سوائپ"),
-    LEFT_EDGE_SWIPE("Left Edge Swipe", "بائیں کنارے سوائپ"),
-    OFF("Off", "بند"),
-}
-
 enum class AudioPlayerStyle(val label: String) {
     ALBUM_ART_CARD("Album Art Card"),
     ROTATING_DISC("Rotating Disc"),
@@ -158,7 +152,6 @@ data class PlaybackPreferences(
     // Video screen Night Mode (warm blue-light reduction overlay + dimming)
     val videoNightModeEnabled: Boolean = false,
     val videoNightModeIntensity: Float = 0.45f,
-    val videoNightModeGesture: VideoNightModeGesture = VideoNightModeGesture.RIGHT_EDGE_SWIPE,
     // Full PLAYit-style theme skin system
     val appThemeId: String = "OTTOMAN_ROYAL",
     val themeFollowSystemLightDark: Boolean = false,
