@@ -1430,10 +1430,12 @@ fun VeloPlayRoot(
             onToggleVocalReduce = { viewModel.toggleVocalReduce(it) },
             onTogglePerMediaMemory = { viewModel.togglePerMediaEqMemory(it) },
             onSelectReverb = { viewModel.updateReverbPreset(it) },
+            onUpdateReverbStrength = { viewModel.updateReverbStrength(it) },
             onToggleVoiceClarity = { viewModel.toggleVoiceClarity(it) },
             onToggleNightMode = { viewModel.toggleNightMode(it) },
             onToggleSkipSilence = { viewModel.playerController.setSkipSilence(it) },
-            onPitchChange = { viewModel.playerController.setPitch(it) },
+            onPitchChange = { viewModel.playerController.setPitch(it, persist = true) },
+            onPitchDrag = { viewModel.playerController.setPitch(it, persist = false) },
             onResetEq = { viewModel.resetEqualizer() },
             onPersistEqNow = { viewModel.persistEqualizerNow() },
             onSetMeterActive = { viewModel.setVisualizerVisible(it) },
@@ -2454,10 +2456,12 @@ private fun EqTabHost(
         onToggleVocalReduce = { viewModel.toggleVocalReduce(it) },
         onTogglePerMediaMemory = { viewModel.togglePerMediaEqMemory(it) },
         onSelectReverb = { viewModel.updateReverbPreset(it) },
+        onUpdateReverbStrength = { viewModel.updateReverbStrength(it) },
         onToggleVoiceClarity = { viewModel.toggleVoiceClarity(it) },
         onToggleNightMode = { viewModel.toggleNightMode(it) },
         onToggleSkipSilence = { viewModel.playerController.setSkipSilence(it) },
-        onPitchChange = { viewModel.playerController.setPitch(it) },
+        onPitchChange = { viewModel.playerController.setPitch(it, persist = true) },
+        onPitchDrag = { viewModel.playerController.setPitch(it, persist = false) },
         onResetEq = { viewModel.resetEqualizer() },
         onOpenSettings = { viewModel.selectTab(AppTab.SETTINGS) },
         onPersistEqNow = { viewModel.persistEqualizerNow() },
@@ -2584,6 +2588,9 @@ private fun SettingsTabHost(
         onToggleGestureAudioSwipe = { viewModel.setGestureAudioSwipeEnabled(it) },
         onToggleGestureAudioLongPressQueue = { viewModel.setGestureAudioLongPressQueueEnabled(it) },
         onGestureSensitivityChange = { viewModel.setGestureSensitivity(it) },
+        onToggleVideoNightMode = { viewModel.setVideoNightModeEnabled(it) },
+        onVideoNightModeIntensityChange = { viewModel.setVideoNightModeIntensity(it) },
+        onSelectVideoNightModeGesture = { viewModel.setVideoNightModeGesture(it) },
         onToggleRememberBrightness = { viewModel.setRememberBrightness(it) },
         onToggleShowHiddenFiles = { enabled ->
             viewModel.setShowHiddenFiles(enabled)
@@ -2852,6 +2859,7 @@ private fun VideoPlayerOverlayHost(
     onOpenSleepTimer: () -> Unit,
     onEditVideo: () -> Unit,
 ) {
+    val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val playerInstance by viewModel.playerController.playerInstance.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
@@ -2894,6 +2902,12 @@ private fun VideoPlayerOverlayHost(
         rememberBrightness = playbackPrefs.rememberBrightness,
         savedBrightness = playbackPrefs.savedBrightness,
         onBrightnessCommit = { viewModel.setSavedBrightness(it) },
+        videoNightModeEnabled = playbackPrefs.videoNightModeEnabled,
+        videoNightModeIntensity = playbackPrefs.videoNightModeIntensity,
+        videoNightModeGesture = playbackPrefs.videoNightModeGesture,
+        onVideoNightModeCommit = { enabled, intensity ->
+            viewModel.commitVideoNightMode(enabled, intensity)
+        },
         bookmarks = videoBookmarks,
         onAddBookmark = { label, posMs ->
             if (currentVideoUri.isNotBlank()) viewModel.addVideoBookmark(currentVideoUri, posMs, label)
@@ -2907,11 +2921,17 @@ private fun VideoPlayerOverlayHost(
             }
         },
         onCycleHdrMode = {
-            val entries = HdrMode.entries
-            val next = entries[(entries.indexOf(playbackPrefs.hdrMode) + 1) % entries.size]
-            viewModel.setHdrMode(next)
-            coroutineScope.launch {
-                snackbarHostState.showSnackbar("HDR mode: ${next.label}")
+            if (!com.example.ui.util.isDeviceHdrSupported(context)) {
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("اس آلے پر HDR سپورٹ نہیں")
+                }
+            } else {
+                val entries = HdrMode.entries
+                val next = entries[(entries.indexOf(playbackPrefs.hdrMode) + 1) % entries.size]
+                viewModel.setHdrMode(next)
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("HDR mode: ${next.label}")
+                }
             }
         },
         onEditVideo = onEditVideo,

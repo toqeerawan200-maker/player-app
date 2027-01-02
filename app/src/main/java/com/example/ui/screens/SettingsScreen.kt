@@ -24,10 +24,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -38,6 +42,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.TouchApp
@@ -47,8 +52,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -61,7 +68,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -163,6 +172,9 @@ fun SettingsScreen(
     onToggleGestureAudioLongPressQueue: (Boolean) -> Unit = {},
     onGestureSensitivityChange: (Float) -> Unit = {},
     onToggleRememberBrightness: (Boolean) -> Unit = {},
+    onToggleVideoNightMode: (Boolean) -> Unit = {},
+    onVideoNightModeIntensityChange: (Float) -> Unit = {},
+    onSelectVideoNightModeGesture: (com.example.data.model.VideoNightModeGesture) -> Unit = {},
     onToggleShowHiddenFiles: (Boolean) -> Unit,
     onToggleBackgroundAudio: (Boolean) -> Unit = {},
     onToggleReplayGain: (Boolean) -> Unit = {},
@@ -220,6 +232,10 @@ fun SettingsScreen(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val activeTheme = LocalAppTheme.current
+    val coroutineScope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    val hdrSupported = remember(context) { com.example.ui.util.isDeviceHdrSupported(context) }
+    var searchQuery by remember { mutableStateOf("") }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var showClearHistoryCacheDialog by remember { mutableStateOf(false) }
@@ -227,18 +243,215 @@ fun SettingsScreen(
     var versionTapCount by remember { mutableIntStateOf(0) }
     var lastVersionTapMs by remember { mutableLongStateOf(0L) }
 
+    val searchIndex = remember(
+        activeTheme.name,
+        hdrSupported,
+        playbackPrefs.videoNightModeEnabled,
+        playbackPrefs.videoNightModeGesture,
+    ) {
+        listOf(
+            SettingsSearchEntry("Themes / تھیمز", "Change app colors and theme: ${activeTheme.name}", 0, Icons.Rounded.Palette, onOpenThemes),
+            SettingsSearchEntry("Follow System Dark / Light", "Automatically switch dark and light theme", 0, Icons.Rounded.Palette),
+            SettingsSearchEntry("Font Size / فونٹ سائز", "Adjust text scaling across the app", 0, Icons.Rounded.Palette),
+            SettingsSearchEntry("Bold Text / بولڈ متن", "Make text heavier and easier to read", 0, Icons.Rounded.Palette),
+            SettingsSearchEntry("Show Bottom Tab Labels", "Show or hide labels under bottom navigation icons", 0, Icons.Rounded.Palette),
+            SettingsSearchEntry("Resume Playback", "Continue videos and audio from last position", 1, Icons.Rounded.PlayArrow),
+            SettingsSearchEntry("Background Audio", "Keep playing audio when leaving the app", 1, Icons.Rounded.PlayArrow),
+            SettingsSearchEntry("Play With Other Apps", "Mix audio instead of pausing other apps", 1, Icons.Rounded.PlayArrow),
+            SettingsSearchEntry("Gapless Playback", "Smooth transition between songs with no silence", 1, Icons.Rounded.PlayArrow),
+            SettingsSearchEntry("Crossfade", "Blend ending and starting tracks smoothly", 1, Icons.Rounded.PlayArrow),
+            SettingsSearchEntry("Auto-play Next Episode", "Automatically start the next video in folder", 1, Icons.Rounded.PlayArrow),
+            SettingsSearchEntry("Show Clock in Fullscreen", "Display current time during fullscreen video", 1, Icons.Rounded.PlayArrow),
+            SettingsSearchEntry("Video Decoder", "Choose HW+ Auto, Hardware, or Software decoding", 1, Icons.Rounded.PlayArrow),
+            SettingsSearchEntry(
+                "HDR Mode",
+                if (hdrSupported) "Control HDR display output and tone mapping" else "اس آلے پر HDR سپورٹ نہیں",
+                1,
+                Icons.Rounded.PlayArrow,
+            ),
+            SettingsSearchEntry("Audio Player Style", "Switch album art, disc, minimal or spectrum layout", 1, Icons.Rounded.PlayArrow),
+            SettingsSearchEntry("گیسٹرز (Gestures)", "والیم اور برائٹنیس، نائٹ موڈ، ڈبل ٹیپ سیک اور اسپیڈ گیسٹرز", 2, Icons.Rounded.TouchApp),
+            SettingsSearchEntry("ویڈیو نائٹ موڈ (Night Mode)", "Warm blue-light filter, intensity slider (0–100%), and edge swipe gesture", 2, Icons.Rounded.Bedtime),
+            SettingsSearchEntry("Night Mode Gesture / نائٹ موڈ گیسٹر", "Configure right edge swipe, left edge swipe, or off", 2, Icons.Rounded.Bedtime),
+            SettingsSearchEntry("Double-Tap Seek / ڈبل ٹیپ", "Seconds skipped on double tap (5s, 10s, 15s, 30s)", 2, Icons.Rounded.TouchApp),
+            SettingsSearchEntry("Long-Press Speed", "Temporary hold playback speed (1.5x to 4x)", 2, Icons.Rounded.TouchApp),
+            SettingsSearchEntry("Left Swipe Brightness / برائٹنیس", "Adjust screen brightness by dragging left side", 2, Icons.Rounded.TouchApp),
+            SettingsSearchEntry("Right Swipe Volume & Boost / والیم", "Adjust volume and boost by dragging right side", 2, Icons.Rounded.TouchApp),
+            SettingsSearchEntry("Horizontal Swipe Seek", "Drag horizontally to seek forward or backward", 2, Icons.Rounded.TouchApp),
+            SettingsSearchEntry("Pinch to Zoom", "Zoom and pan video using two fingers", 2, Icons.Rounded.TouchApp),
+            SettingsSearchEntry("Remember Brightness", "Restore last video brightness automatically", 2, Icons.Rounded.TouchApp),
+            SettingsSearchEntry("Gesture Sensitivity", "Adjust swipe responsiveness for gestures", 2, Icons.Rounded.TouchApp),
+            SettingsSearchEntry("Equalizer & 300% Boost / ایکویلائزر", "Open equalizer, bass boost, and audio effects", 3, Icons.Rounded.Equalizer, onOpenEqualizer),
+            SettingsSearchEntry("ReplayGain", "Normalize track loudness automatically", 3, Icons.Rounded.GraphicEq),
+            SettingsSearchEntry("Audio Visualizer", "Animated music spectrum visualizer style", 3, Icons.Rounded.GraphicEq),
+            SettingsSearchEntry("Subtitles / سب ٹائٹلز", "Subtitle font size and background opacity", 4, Icons.Rounded.Subtitles),
+            SettingsSearchEntry("Show Hidden Files & Folders / چھپی فائلیں", "Scan hidden folders and dot files", 5, Icons.Rounded.Storage),
+            SettingsSearchEntry("Clear Cache / کیشے صاف کریں", "Free space used by thumbnails and waveform cache", 5, Icons.Rounded.Storage),
+            SettingsSearchEntry("Private Vault / پرائیویٹ ویلٹ", "Open encrypted vault protected by PIN or fingerprint", 6, Icons.Rounded.Lock, onOpenVault),
+            SettingsSearchEntry("App Lock (PIN / Biometric) / ایپ لاک", "Lock app on launch with PIN or fingerprint", 6, Icons.Rounded.Lock),
+            SettingsSearchEntry("Hide Screen in Recents (FLAG_SECURE)", "Blur or black out app preview in recent apps", 6, Icons.Rounded.Lock),
+            SettingsSearchEntry("Disable History / ہسٹری بند کریں", "Stop recording watch and play history", 6, Icons.Rounded.Lock),
+            SettingsSearchEntry("Clear History & Cache / ہسٹری صاف کریں", "Delete playback history and temporary caches", 6, Icons.Rounded.DeleteSweep),
+            SettingsSearchEntry("Language / زبان", "Switch app display language", 7, Icons.Rounded.Language),
+        )
+    }
+
+    val filteredSearchResults = remember(searchQuery, searchIndex) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) emptyList()
+        else searchIndex.filter { entry ->
+            entry.title.lowercase().contains(q) || entry.description.lowercase().contains(q)
+        }
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         com.example.ui.theme.VeloSharedTopBar(
             title = stringResource(R.string.nav_settings),
             showLogo = true,
         )
 
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = {
+                Text(
+                    text = "سیٹنگز تلاش کریں...",
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = "تلاش",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(
+                        onClick = { searchQuery = "" },
+                        modifier = Modifier.testTag("settings_search_clear_btn"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "کلیئر کریں",
+                        )
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .testTag("settings_search_input"),
+        )
+
+        if (searchQuery.isNotBlank()) {
+            if (filteredSearchResults.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(36.dp),
+                        )
+                        Text(
+                            text = "کوئی سیٹنگ نہیں ملی",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 6.dp,
+                        bottom = bottomContentPadding + 16.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(filteredSearchResults, key = { "${it.sectionIndex}_${it.title}" }) { entry ->
+                        Surface(
+                            onClick = {
+                                searchQuery = ""
+                                if (entry.directAction != null) {
+                                    entry.directAction.invoke()
+                                } else {
+                                    coroutineScope.launch {
+                                        listState.animateScrollToItem(entry.sectionIndex)
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = entry.icon,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = entry.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = entry.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 12.dp,
+                top = 8.dp,
                 bottom = bottomContentPadding + 16.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -398,12 +611,25 @@ fun SettingsScreen(
                     ) {
                         HdrMode.entries.forEach { mode ->
                             FilterChip(
-                                selected = playbackPrefs.hdrMode == mode,
-                                onClick = { onSelectHdrMode(mode) },
+                                selected = hdrSupported && playbackPrefs.hdrMode == mode,
+                                enabled = hdrSupported,
+                                onClick = { if (hdrSupported) onSelectHdrMode(mode) },
                                 label = { Text(mode.label, fontWeight = FontWeight.Bold) },
-                                modifier = Modifier.heightIn(min = 48.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("hdr_mode_${mode.name.lowercase()}"),
                             )
                         }
+                    }
+                    if (!hdrSupported) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "اس آلے پر HDR سپورٹ نہیں",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.testTag("hdr_not_supported_label"),
+                        )
                     }
                     SettingsDivider()
                     SettingsOptionLabel("Audio Player Style")
@@ -424,15 +650,61 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. Gestures
+            // 3. گیسٹرز (Gestures)
             item(key = "group_gestures", contentType = "settings_section") {
                 SettingsSectionCard(
                     icon = Icons.Rounded.TouchApp,
-                    title = "Gestures",
+                    title = "گیسٹرز",
                     testTag = "settings_card_gestures",
                 ) {
-                    SettingsOptionLabel("Double-Tap Seek: ${doubleTapSeekSec}s")
-                    Spacer(Modifier.height(6.dp))
+                    val volBrightOn = playbackPrefs.gestureBrightnessEnabled || playbackPrefs.gestureVolumeEnabled
+                    SettingsSwitchRow(
+                        title = "والیم اور برائٹنیس (انگلی سے)",
+                        subtitle = "بائیں طرف سوائپ سے روشنی اور دائیں طرف سوائپ سے آواز بدلیں",
+                        checked = volBrightOn,
+                        onCheckedChange = { enabled ->
+                            onToggleGestureBrightness(enabled)
+                            onToggleGestureVolume(enabled)
+                        },
+                        testTag = "switch_gesture_volume_brightness",
+                    )
+                    SettingsDivider()
+                    val nightGestureOn = playbackPrefs.videoNightModeGesture != com.example.data.model.VideoNightModeGesture.OFF
+                    SettingsSwitchRow(
+                        title = "نائٹ موڈ",
+                        subtitle = "کنارے پر اوپر سے نیچے سوائپ کر کے نائٹ موڈ کی شدت بدلیں",
+                        checked = nightGestureOn,
+                        onCheckedChange = { enabled ->
+                            onSelectVideoNightModeGesture(
+                                if (enabled) com.example.data.model.VideoNightModeGesture.RIGHT_EDGE_SWIPE
+                                else com.example.data.model.VideoNightModeGesture.OFF,
+                            )
+                        },
+                        testTag = "switch_gesture_night_mode_master",
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        com.example.data.model.VideoNightModeGesture.entries.forEach { gesture ->
+                            FilterChip(
+                                selected = playbackPrefs.videoNightModeGesture == gesture,
+                                onClick = { onSelectVideoNightModeGesture(gesture) },
+                                label = { Text(gesture.urduLabel, fontWeight = FontWeight.Bold) },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("night_gesture_${gesture.name.lowercase()}"),
+                            )
+                        }
+                    }
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "ڈبل ٹیپ سیک (${doubleTapSeekSec} سیکنڈ)",
+                        subtitle = "ویڈیو کے بائیں یا دائیں دو بار ٹیپ کر کے آگے یا پیچھے جائیں",
+                        checked = playbackPrefs.gestureDoubleTapSeekEnabled,
+                        onCheckedChange = onToggleGestureDoubleTapSeek,
+                        testTag = "switch_gesture_double_tap_seek",
+                    )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(5, 10, 15, 30).forEach { sec ->
                             FilterChip(
@@ -444,8 +716,13 @@ fun SettingsScreen(
                         }
                     }
                     SettingsDivider()
-                    SettingsOptionLabel("Long-Press Speed")
-                    Spacer(Modifier.height(6.dp))
+                    SettingsSwitchRow(
+                        title = "اسپیڈ (دبا کر رکھنا)",
+                        subtitle = "اسکرین دبا کر رکھنے سے عارضی تیز رفتار پلے بیک چلائیں",
+                        checked = playbackPrefs.gestureLongPressSpeedEnabled,
+                        onCheckedChange = onToggleGestureLongPressSpeed,
+                        testTag = "switch_gesture_long_press_speed",
+                    )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(1.5f, 2f, 3f, 4f).forEach { speed ->
                             FilterChip(
@@ -456,7 +733,26 @@ fun SettingsScreen(
                             )
                         }
                     }
+
                     SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "ویڈیو نائٹ موڈ (Night Mode)",
+                        subtitle = "گرم فلٹر اور ہلکا اندھیرا آن یا بند کریں",
+                        checked = playbackPrefs.videoNightModeEnabled,
+                        onCheckedChange = onToggleVideoNightMode,
+                        testTag = "switch_video_night_mode",
+                    )
+                    SettingsOptionLabel("نائٹ موڈ شدت: ${(playbackPrefs.videoNightModeIntensity * 100).roundToInt()}%")
+                    Slider(
+                        value = playbackPrefs.videoNightModeIntensity.coerceIn(0f, 1f),
+                        onValueChange = onVideoNightModeIntensityChange,
+                        valueRange = 0f..1f,
+                        modifier = Modifier.testTag("slider_video_night_mode_intensity"),
+                    )
+
+                    SettingsDivider()
+                    SettingsOptionLabel("مزید گیسٹرز")
+                    Spacer(Modifier.height(4.dp))
                     SettingsSwitchRow(
                         title = "Left Swipe Brightness",
                         checked = playbackPrefs.gestureBrightnessEnabled,
@@ -485,18 +781,6 @@ fun SettingsScreen(
                         title = "Double-Tap Center Play / Pause",
                         checked = playbackPrefs.gestureDoubleTapCenterPlayPause,
                         onCheckedChange = onToggleGestureDoubleTapCenter,
-                    )
-                    SettingsDivider()
-                    SettingsSwitchRow(
-                        title = "Double-Tap Left / Right Seek",
-                        checked = playbackPrefs.gestureDoubleTapSeekEnabled,
-                        onCheckedChange = onToggleGestureDoubleTapSeek,
-                    )
-                    SettingsDivider()
-                    SettingsSwitchRow(
-                        title = "Long-Press Speed",
-                        checked = playbackPrefs.gestureLongPressSpeedEnabled,
-                        onCheckedChange = onToggleGestureLongPressSpeed,
                     )
                     SettingsDivider()
                     SettingsSwitchRow(
@@ -956,6 +1240,7 @@ fun SettingsScreen(
                 }
             }
         }
+        }
     }
 
     if (showPrivacyDialog) {
@@ -1158,6 +1443,7 @@ private fun SettingsSwitchRow(
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    subtitle: String? = null,
     testTag: String? = null,
 ) {
     val activeTheme = LocalAppTheme.current
@@ -1165,18 +1451,28 @@ private fun SettingsSwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable { onCheckedChange(!checked) },
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = if (subtitle != null) 4.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = activeTheme.colors.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = activeTheme.colors.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = activeTheme.colors.onSurfaceVariant,
+                    softWrap = true,
+                )
+            }
+        }
         Spacer(Modifier.width(10.dp))
         Switch(
             checked = checked,
@@ -1263,3 +1559,12 @@ private fun DiagnosticRow(label: String, value: String) {
         )
     }
 }
+
+private data class SettingsSearchEntry(
+    val title: String,
+    val description: String,
+    val sectionIndex: Int,
+    val icon: ImageVector,
+    val directAction: (() -> Unit)? = null,
+)
+

@@ -62,6 +62,12 @@ enum class HdrMode(val label: String) {
     OFF("Off"),
 }
 
+enum class VideoNightModeGesture(val label: String, val urduLabel: String) {
+    RIGHT_EDGE_SWIPE("Right Edge Swipe", "دائیں کنارے سوائپ"),
+    LEFT_EDGE_SWIPE("Left Edge Swipe", "بائیں کنارے سوائپ"),
+    OFF("Off", "بند"),
+}
+
 enum class AudioPlayerStyle(val label: String) {
     ALBUM_ART_CARD("Album Art Card"),
     ROTATING_DISC("Rotating Disc"),
@@ -149,6 +155,10 @@ data class PlaybackPreferences(
     val gestureSensitivity: Float = 1.0f,
     val rememberBrightness: Boolean = false,
     val savedBrightness: Float = -1f,
+    // Video screen Night Mode (warm blue-light reduction overlay + dimming)
+    val videoNightModeEnabled: Boolean = false,
+    val videoNightModeIntensity: Float = 0.45f,
+    val videoNightModeGesture: VideoNightModeGesture = VideoNightModeGesture.RIGHT_EDGE_SWIPE,
     // Full PLAYit-style theme skin system
     val appThemeId: String = "OTTOMAN_ROYAL",
     val themeFollowSystemLightDark: Boolean = false,
@@ -184,6 +194,8 @@ enum class ReverbPreset(val label: String, val presetId: Short) {
     MEDIUM_ROOM("Studio", 2),
     LARGE_ROOM("Hall", 3),
     LARGE_HALL("Arena", 5),
+    STADIUM("Stadium", 5),
+    CAVE("Cave", 4),
     PLATE("Plate", 6),
 }
 
@@ -395,6 +407,7 @@ data class CustomEqPreset(
     val virtualizer: Int = 0,
     val preampDb: Float = 0f,
     val reverbPreset: ReverbPreset = ReverbPreset.NONE,
+    val reverbStrength: Int = 550,
     val loudnessEnhancerGainMb: Int = 0,
     val stereoBalance: Float = 0f,
     val monoEnabled: Boolean = false,
@@ -419,6 +432,7 @@ data class EqualizerUiState(
     val virtualizer: Int = 0,
     val preampDb: Float = 0f,
     val reverbPreset: ReverbPreset = ReverbPreset.NONE,
+    val reverbStrength: Int = 550, // 0..1000 (0%..100%)
     val voiceClarity: Boolean = false,
     val nightMode: Boolean = false,
     val volumeBoostPercent: Int = 100, // 0..300%

@@ -195,7 +195,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private enum class GestureHudType {
-    NONE, BRIGHTNESS, VOLUME, SEEK, ZOOM, DOUBLE_TAP_BACK, DOUBLE_TAP_FWD, HOLD_FAST, SCREENSHOT,
+    NONE, BRIGHTNESS, VOLUME, NIGHT_MODE, SEEK, ZOOM, DOUBLE_TAP_BACK, DOUBLE_TAP_FWD, HOLD_FAST, SCREENSHOT,
     NEXT_PREV, ASPECT, SPEED_STEP, MUTE
 }
 
@@ -230,6 +230,10 @@ fun VideoPlayerScreen(
     rememberBrightness: Boolean = false,
     savedBrightness: Float = -1f,
     onBrightnessCommit: (Float) -> Unit = {},
+    videoNightModeEnabled: Boolean = false,
+    videoNightModeIntensity: Float = 0.45f,
+    videoNightModeGesture: com.example.data.model.VideoNightModeGesture = com.example.data.model.VideoNightModeGesture.RIGHT_EDGE_SWIPE,
+    onVideoNightModeCommit: (enabled: Boolean, intensity: Float) -> Unit = { _, _ -> },
     bookmarks: List<VideoBookmarkEntity> = emptyList(),
     onAddBookmark: (label: String, posMs: Long) -> Unit = { _, _ -> },
     onDeleteBookmark: (Long) -> Unit = {},
@@ -309,6 +313,9 @@ fun VideoPlayerScreen(
     var panY by remember { mutableFloatStateOf(0f) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
 
+    var liveNightModeEnabled by remember(videoNightModeEnabled) { mutableStateOf(videoNightModeEnabled) }
+    var liveNightModeIntensity by remember(videoNightModeIntensity) { mutableFloatStateOf(videoNightModeIntensity.coerceIn(0f, 1f)) }
+
     // Restore remembered brightness when enabled
     LaunchedEffect(rememberBrightness, activity) {
         if (rememberBrightness && savedBrightness in 0.02f..1.0f) {
@@ -378,8 +385,7 @@ fun VideoPlayerScreen(
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && window != null) {
             runCatching {
-                val dm = context.getSystemService(DisplayManager::class.java)
-                val displaySupportsHdr = dm?.getDisplay(Display.DEFAULT_DISPLAY)?.isHdr ?: false
+                val displaySupportsHdr = com.example.ui.util.isDeviceHdrSupported(context)
                 val targetMode = when (hdrMode) {
                     HdrMode.AUTO -> if (playbackState.isCurrentVideoHdr && displaySupportsHdr) {
                         ActivityInfo.COLOR_MODE_HDR
@@ -419,6 +425,7 @@ fun VideoPlayerScreen(
     LaunchedEffect(hudType, hudTriggerTick) {
         if (hudType == GestureHudType.BRIGHTNESS ||
             hudType == GestureHudType.VOLUME ||
+            hudType == GestureHudType.NIGHT_MODE ||
             hudType == GestureHudType.SEEK ||
             hudType == GestureHudType.DOUBLE_TAP_BACK ||
             hudType == GestureHudType.DOUBLE_TAP_FWD ||
@@ -591,9 +598,20 @@ fun VideoPlayerScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xFFFF9800).copy(alpha = warmth.coerceIn(0f, 0.42f))),
+                        .background(com.example.ui.theme.WarmAmber.copy(alpha = warmth.coerceIn(0f, 0.42f))),
                 )
             }
+        }
+
+        // Video Night Mode overlay: warm amber blue-light filter + subtle dimming (persisted across restarts)
+        if (liveNightModeEnabled && liveNightModeIntensity > 0.01f) {
+            val nmStrength = liveNightModeIntensity.coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(com.example.ui.theme.WarmAmber.copy(alpha = nmStrength * 0.36f))
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = nmStrength * 0.42f)),
+            )
         }
 
         // Bulletproof unified gesture layer (rememberUpdatedState, no mid-drag cancels)
@@ -722,11 +740,27 @@ fun VideoPlayerScreen(
                         panY = 0f
                     }
                 },
+                nightModeEnabled = liveNightModeEnabled,
+                nightModeIntensity = liveNightModeIntensity,
+                nightModeGesture = videoNightModeGesture,
+                onNightModeHud = { enabled, intensity ->
+                    liveNightModeEnabled = enabled
+                    liveNightModeIntensity = intensity.coerceIn(0f, 1f)
+                    hudValue = intensity.coerceIn(0f, 1f)
+                    hudType = GestureHudType.NIGHT_MODE
+                    hudTriggerTick++
+                },
+                onNightModeCommit = { enabled, intensity ->
+                    liveNightModeEnabled = enabled
+                    liveNightModeIntensity = intensity.coerceIn(0f, 1f)
+                    onVideoNightModeCommit(enabled, intensity.coerceIn(0f, 1f))
+                },
                 onGestureEnded = {
                     when (hudType) {
                         GestureHudType.HOLD_FAST,
                         GestureHudType.BRIGHTNESS,
                         GestureHudType.VOLUME,
+                        GestureHudType.NIGHT_MODE,
                         GestureHudType.SEEK,
                         -> hudType = GestureHudType.NONE
                         GestureHudType.NONE -> Unit
@@ -814,8 +848,8 @@ fun VideoPlayerScreen(
         val activePrimaryHud = if (showPrimaryHud) hudType else lastPrimaryHud
         AnimatedVisibility(
             visible = showPrimaryHud,
-            enter = fadeIn(animationSpec = tween(150)),
-            exit = fadeOut(animationSpec = tween(240)),
+            enter = fadeIn(animationSpec = tween(130)),
+            exit = fadeOut(animationSpec = tween(320)),
             modifier = Modifier
                 .align(
                     if (activePrimaryHud == GestureHudType.HOLD_FAST) {
@@ -830,6 +864,7 @@ fun VideoPlayerScreen(
                     com.example.ui.components.VerticalBrightnessBar(
                         brightness = hudValue,
                         isInteracting = true,
+                        slimMode = true,
                     )
                 }
                 GestureHudType.VOLUME -> {
@@ -837,7 +872,7 @@ fun VideoPlayerScreen(
                     val isMutedVol = hudVolumePercent <= 0
                     val volAccent = when {
                         isMutedVol || hudVolumePercent >= 201 -> MaterialTheme.colorScheme.error
-                        isTurbo -> Color(0xFFFFB74D)
+                        isTurbo -> com.example.ui.theme.WarmAmber
                         else -> MaterialTheme.colorScheme.secondary
                     }
                     val safeNorm = if (isTurbo) {
@@ -857,8 +892,23 @@ fun VideoPlayerScreen(
                         isBoost = isTurbo,
                         isInteracting = true,
                         horizontal = false,
+                        slimMode = true,
                         boostThresholdFraction = if (isTurbo) 1f / 3f else null,
                         contentDescription = if (isMutedVol) "Muted" else "Volume ${hudVolumePercent.coerceIn(0, 300)}%",
+                    )
+                }
+                GestureHudType.NIGHT_MODE -> {
+                    val nmPct = (liveNightModeIntensity * 100f).roundToInt().coerceIn(0, 100)
+                    com.example.ui.components.VerticalCentreLevelBar(
+                        icon = Icons.Rounded.Bedtime,
+                        fraction = liveNightModeIntensity.coerceIn(0f, 1f),
+                        percentText = "$nmPct%",
+                        accentColor = com.example.ui.theme.WarmAmber,
+                        isBoost = false,
+                        isInteracting = true,
+                        horizontal = false,
+                        slimMode = true,
+                        contentDescription = "Night Mode $nmPct%",
                     )
                 }
                 GestureHudType.HOLD_FAST -> SpeedOverlayPill(
@@ -1759,6 +1809,100 @@ fun VideoPlayerScreen(
                                 }
                             }
                         }
+
+                        androidx.compose.material3.HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                            modifier = Modifier.padding(vertical = 2.dp),
+                        )
+
+                        // Night Mode toggle + tick indicator + 0-100% intensity slider
+                        val nmPercent = (liveNightModeIntensity * 100f).roundToInt().coerceIn(0, 100)
+                        Surface(
+                            onClick = {
+                                val nextEnabled = !liveNightModeEnabled
+                                liveNightModeEnabled = nextEnabled
+                                val safeIntensity = if (nextEnabled && liveNightModeIntensity < 0.05f) 0.45f else liveNightModeIntensity
+                                liveNightModeIntensity = safeIntensity
+                                onVideoNightModeCommit(nextEnabled, safeIntensity)
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (liveNightModeEnabled) {
+                                com.example.ui.theme.WarmAmber.copy(alpha = 0.22f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
+                            },
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (liveNightModeEnabled) {
+                                    com.example.ui.theme.WarmAmber.copy(alpha = 0.72f)
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                },
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("more_night_mode_btn"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Bedtime,
+                                    contentDescription = "نائٹ موڈ",
+                                    tint = if (liveNightModeEnabled) com.example.ui.theme.WarmAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Text(
+                                    text = "نائٹ موڈ",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (liveNightModeEnabled) com.example.ui.theme.WarmAmber else Color.White,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "$nmPercent%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (liveNightModeEnabled) com.example.ui.theme.WarmAmber else Color.White.copy(alpha = 0.8f),
+                                )
+                                if (liveNightModeEnabled) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "نائٹ موڈ آن ہے",
+                                        tint = com.example.ui.theme.WarmAmber,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .testTag("more_night_mode_tick"),
+                                    )
+                                }
+                            }
+                        }
+                        Slider(
+                            value = liveNightModeIntensity.coerceIn(0f, 1f),
+                            onValueChange = { raw ->
+                                val clamped = raw.coerceIn(0f, 1f)
+                                liveNightModeIntensity = clamped
+                                liveNightModeEnabled = clamped > 0.01f
+                            },
+                            onValueChangeFinished = {
+                                onVideoNightModeCommit(liveNightModeEnabled, liveNightModeIntensity)
+                            },
+                            valueRange = 0f..1f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = com.example.ui.theme.WarmAmber,
+                                activeTrackColor = com.example.ui.theme.WarmAmber,
+                                inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp)
+                                .testTag("more_night_mode_slider"),
+                        )
                     }
                 }
             }

@@ -559,13 +559,209 @@ object VideoEditorEngine {
                     spec.compressPreset != null -> "compressed"
                     else -> "edited"
                 }
+                val primaryOutDurMs = if (speedSafe > 0f) (effectiveDurMs / speedSafe).toLong() else effectiveDurMs
+                val extraDurMs = spec.extraClipUris.sumOf { extraStr ->
+                    probeVideoDurationMs(context, Uri.parse(extraStr))
+                }
                 val name = MediaOutputStore.uniqueDisplayName(spec.baseTitle, suffix, "mp4")
                 MediaOutputStore.publishVideoToMediaStore(
                     context = context,
                     sourceTempFile = tempFile,
                     displayName = name,
                     mimeType = "video/mp4",
-                    durationMs = if (speedSafe > 0f) (effectiveDurMs / speedSafe).toLong() else effectiveDurMs,
+                    durationMs = primaryOutDurMs + extraDurMs,
+                )
+            } finally {
+                runCatching { tempFile.delete() }
+            }
+        }
+    }
+
+    /**
+     * Exports a non-destructive [VideoTimelineState] with:
+     * - Multiple segments (Trim + Cut Middle joined in a single pass)
+     * - Optional Split at Playhead (exports 2 separate MP4 files: _part1 and _part2)
+     * - Rotate, Mirror, Crop (9:16 / 16:9 / 1:1 / Free), Color (Brightness/Contrast/Saturation),
+     *   pitch-locked Speed (0.5x–2.0x), Mute, and Compress (480p / 720p / 1080p)
+     * - Custom file name saved inside Movies/VeloPlay/
+     */
+    suspend fun exportVideoTimeline(
+        context: Context,
+        sourceUri: Uri,
+        timeline: VideoTimelineState,
+        customFileName: String,
+        onProgress: (Float) -> Unit,
+    ): Result<ExportOutput> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(timeline.segments.isNotEmpty()) { "کوئی ویڈیو حصہ موجود نہیں ہے۔" }
+            val totalRawMs = timeline.rawDurationMs
+            require(totalRawMs >= 200L) { "ویڈیو کا دورانیہ محفوظ کرنے کے لیے بہت چھوٹا ہے۔" }
+
+            val safeName = MediaOutputStore.sanitizeName(customFileName, "VeloVideo")
+            val splitMark = timeline.splitTimelineMs
+            if (splitMark != null && splitMark in 500L..(totalRawMs - 500L)) {
+                val leftSegs = VideoTimelineOps.sliceSegments(timeline.segments, 0L, splitMark)
+                val rightSegs = VideoTimelineOps.sliceSegments(timeline.segments, splitMark, totalRawMs)
+                require(leftSegs.isNotEmpty() && rightSegs.isNotEmpty()) {
+                    "Split کے لیے دونوں حصے کم از کم 0.5 سیکنڈ ہونے چاہئیں۔"
+                }
+                val out1 = exportVideoSegmentsToFile(
+                    context = context,
+                    sourceUri = sourceUri,
+                    timeline = timeline.copy(segments = leftSegs, splitTimelineMs = null),
+                    cleanBaseName = "${safeName}_part1",
+                    onProgress = { p -> onProgress((p * 0.49f).coerceIn(0f, 0.49f)) },
+                ).getOrThrow()
+                currentCoroutineContext().ensureActive()
+                val out2 = exportVideoSegmentsToFile(
+                    context = context,
+                    sourceUri = sourceUri,
+                    timeline = timeline.copy(segments = rightSegs, splitTimelineMs = null),
+                    cleanBaseName = "${safeName}_part2",
+                    onProgress = { p -> onProgress((0.50f + p * 0.50f).coerceIn(0.50f, 1f)) },
+                ).getOrThrow()
+                onProgress(1f)
+                out1.copy(extraOutputs = listOf(out1.displayName, out2.displayName))
+            } else {
+                val out = exportVideoSegmentsToFile(
+                    context = context,
+                    sourceUri = sourceUri,
+                    timeline = timeline,
+                    cleanBaseName = safeName,
+                    onProgress = onProgress,
+                ).getOrThrow()
+                onProgress(1f)
+                out
+            }
+        }
+    }
+
+    private suspend fun exportVideoSegmentsToFile(
+        context: Context,
+        sourceUri: Uri,
+        timeline: VideoTimelineState,
+        cleanBaseName: String,
+        onProgress: (Float) -> Unit,
+    ): Result<ExportOutput> = withContext(Dispatchers.IO) {
+        runCatching {
+            val segments = timeline.segments.filter { it.durationMs >= 100L }
+            require(segments.isNotEmpty()) { "محفوظ کرنے کے لیے کوئی قابلِ استعمال حصہ نہیں ملا۔" }
+
+            val videoEffects = mutableListOf<Effect>()
+            val audioProcessors = mutableListOf<AudioProcessor>()
+
+            if (timeline.flipHorizontal || timeline.flipVertical) {
+                videoEffects.addAll(mirrorEffect(timeline.flipHorizontal, timeline.flipVertical))
+            }
+            val rot = timeline.normalizedRotation
+            if (rot != 0) {
+                videoEffects.addAll(rotateEffect(rot.toFloat()))
+            }
+
+            if (timeline.cropAspect != CropAspect.FREE) {
+                var srcW = timeline.sourceWidth
+                var srcH = timeline.sourceHeight
+                if (srcW <= 0 || srcH <= 0) {
+                    val probed = probeVideoDimensions(context, sourceUri)
+                    srcW = probed.first
+                    srcH = probed.second
+                }
+                val effW = if (rot == 90 || rot == 270) srcH else srcW
+                val effH = if (rot == 90 || rot == 270) srcW else srcH
+                val cropFx = cropEffect(effW, effH, timeline.cropAspect)
+                require(cropFx.isNotEmpty()) {
+                    "اس ویڈیو کے ابعاد (dimensions) نہیں پڑھے جا سکے؛ ${timeline.cropAspect.label} crop نہیں ہو سکا۔"
+                }
+                videoEffects.addAll(cropFx)
+            } else if (timeline.hasFreeCrop) {
+                videoEffects.addAll(
+                    freeCropEffect(
+                        timeline.freeCropLeft,
+                        timeline.freeCropRight,
+                        timeline.freeCropTop,
+                        timeline.freeCropBottom,
+                    ),
+                )
+            }
+
+            videoEffects.addAll(
+                colorEffects(
+                    VideoColorParams(
+                        brightness = timeline.brightness,
+                        contrast = timeline.contrast,
+                        saturation = timeline.saturation,
+                    ),
+                ),
+            )
+
+            val speedSafe = if (timeline.speed.isFinite()) timeline.speed.coerceIn(0.5f, 2.0f) else 1f
+            if (kotlin.math.abs(speedSafe - 1f) >= 0.02f) {
+                val (sa, sv) = speedEffects(speedSafe)
+                audioProcessors.addAll(sa)
+                videoEffects.addAll(sv)
+            }
+
+            timeline.compressPreset?.let { preset ->
+                videoEffects.add(Presentation.createForHeight(preset.heightPx))
+            }
+
+            val rawDurMs = segments.sumOf { it.durationMs }
+            val outDurMs = (rawDurMs / speedSafe).toLong().coerceAtLeast(0L)
+
+            MediaOutputStore.ensureEnoughSpace(context, 48L * 1024L * 1024L)
+            val tempFile = MediaOutputStore.newTempFile(context, "vedit", "mp4")
+            try {
+                val runMultiPass: suspend () -> Unit = {
+                    val editedItems = segments.map { seg ->
+                        val item = MediaItem.Builder()
+                            .setUri(sourceUri)
+                            .setClippingConfiguration(
+                                MediaItem.ClippingConfiguration.Builder()
+                                    .setStartPositionMs(seg.srcStartMs)
+                                    .setEndPositionMs(seg.srcEndMs)
+                                    .build(),
+                            )
+                            .build()
+                        EditedMediaItem.Builder(item)
+                            .setRemoveAudio(timeline.mute)
+                            .setEffects(Effects(audioProcessors, videoEffects))
+                            .build()
+                    }
+                    val seq = EditedMediaItemSequence.Builder(editedItems).build()
+                    runTransformer(
+                        context = context,
+                        composition = Composition.Builder(seq).build(),
+                        outputFile = tempFile,
+                        videoBitrate = timeline.compressPreset?.videoBitrate,
+                        onProgress = onProgress,
+                    )
+                }
+
+                // Fast keyframe copy when single simple segment trim with no transforms
+                val canFastTrim = segments.size == 1 && !timeline.hasVisualOrAudioTransforms
+                if (canFastTrim) {
+                    val seg = segments.first()
+                    val fastTry = runCatching {
+                        fastMuxTrim(context, sourceUri, seg.srcStartMs * 1000L, seg.srcEndMs * 1000L, tempFile, onProgress)
+                    }
+                    if (fastTry.isFailure) {
+                        val err = fastTry.exceptionOrNull()
+                        if (err is CancellationException) throw err
+                        runCatching { tempFile.delete() }
+                        runMultiPass()
+                    }
+                } else {
+                    runMultiPass()
+                }
+
+                val stamp = (System.currentTimeMillis() % 10_000L).toString().padStart(4, '0')
+                val displayName = "${cleanBaseName}_$stamp.mp4"
+                MediaOutputStore.publishVideoToMediaStore(
+                    context = context,
+                    sourceTempFile = tempFile,
+                    displayName = displayName,
+                    mimeType = "video/mp4",
+                    durationMs = outDurMs,
                 )
             } finally {
                 runCatching { tempFile.delete() }
@@ -885,6 +1081,18 @@ object VideoEditorEngine {
                 out.putShort(scaled.toShort())
             }
             out.flip()
+        }
+    }
+
+    private fun probeVideoDurationMs(context: Context, uri: Uri): Long {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } catch (_: Throwable) {
+            0L
+        } finally {
+            runCatching { retriever.release() }
         }
     }
 

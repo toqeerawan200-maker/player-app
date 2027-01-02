@@ -25,6 +25,7 @@ import com.example.data.model.PlaybackPreferences
 import com.example.data.model.ReverbPreset
 import com.example.data.model.SubtitleSettings
 import com.example.data.model.ThemeMode
+import com.example.data.model.VideoNightModeGesture
 import com.example.data.model.VisualizerStyle
 import com.example.data.model.WallpaperColorTint
 import com.example.data.model.WallpaperPattern
@@ -91,6 +92,7 @@ class SettingsStore(private val context: Context) {
         val VIRTUALIZER = intPreferencesKey("virtualizer")
         val PREAMP_DB = floatPreferencesKey("preamp_db")
         val REVERB_PRESET = stringPreferencesKey("reverb_preset")
+        val REVERB_STRENGTH = intPreferencesKey("reverb_strength")
         val VOICE_CLARITY = booleanPreferencesKey("voice_clarity")
         val NIGHT_MODE = booleanPreferencesKey("night_mode")
         val VOLUME_BOOST = intPreferencesKey("volume_boost_pct")
@@ -128,6 +130,9 @@ class SettingsStore(private val context: Context) {
         val GESTURE_SENSITIVITY = floatPreferencesKey("gesture_sensitivity")
         val REMEMBER_BRIGHTNESS = booleanPreferencesKey("remember_brightness")
         val SAVED_BRIGHTNESS = floatPreferencesKey("saved_brightness")
+        val VIDEO_NIGHT_MODE_ENABLED = booleanPreferencesKey("video_night_mode_enabled")
+        val VIDEO_NIGHT_MODE_INTENSITY = floatPreferencesKey("video_night_mode_intensity")
+        val VIDEO_NIGHT_MODE_GESTURE = stringPreferencesKey("video_night_mode_gesture")
         val APP_THEME_ID = stringPreferencesKey("app_theme_id")
         val DEFAULT_THEME_ROYAL_MIGRATED_V1 = booleanPreferencesKey("default_theme_royal_migrated_v1")
         val THEME_FOLLOW_SYSTEM = booleanPreferencesKey("theme_follow_system_light_dark")
@@ -236,6 +241,9 @@ class SettingsStore(private val context: Context) {
         val wpTint = runCatching {
             WallpaperColorTint.valueOf(prefs[Keys.WALLPAPER_COLOR_TINT] ?: WallpaperColorTint.ACCENT.name)
         }.getOrDefault(WallpaperColorTint.ACCENT)
+        val nightGesture = runCatching {
+            VideoNightModeGesture.valueOf(prefs[Keys.VIDEO_NIGHT_MODE_GESTURE] ?: VideoNightModeGesture.RIGHT_EDGE_SWIPE.name)
+        }.getOrDefault(VideoNightModeGesture.RIGHT_EDGE_SWIPE)
 
         PlaybackPreferences(
             playWithOtherApps = prefs[Keys.PLAY_WITH_OTHER_APPS] ?: false,
@@ -284,6 +292,9 @@ class SettingsStore(private val context: Context) {
             gestureSensitivity = (prefs[Keys.GESTURE_SENSITIVITY] ?: 1.0f).coerceIn(0.5f, 2.0f),
             rememberBrightness = prefs[Keys.REMEMBER_BRIGHTNESS] ?: false,
             savedBrightness = prefs[Keys.SAVED_BRIGHTNESS] ?: -1f,
+            videoNightModeEnabled = prefs[Keys.VIDEO_NIGHT_MODE_ENABLED] ?: false,
+            videoNightModeIntensity = (prefs[Keys.VIDEO_NIGHT_MODE_INTENSITY] ?: 0.45f).coerceIn(0f, 1f),
+            videoNightModeGesture = nightGesture,
             appThemeId = prefs[Keys.APP_THEME_ID] ?: "OTTOMAN_ROYAL",
             themeFollowSystemLightDark = prefs[Keys.THEME_FOLLOW_SYSTEM] ?: false,
             autoIslamicThemeEnabled = prefs[Keys.AUTO_ISLAMIC_THEME] ?: false,
@@ -352,6 +363,7 @@ class SettingsStore(private val context: Context) {
             virtualizer = prefs[Keys.VIRTUALIZER] ?: 0,
             preampDb = prefs[Keys.PREAMP_DB] ?: 0f,
             reverbPreset = reverb,
+            reverbStrength = (prefs[Keys.REVERB_STRENGTH] ?: 550).coerceIn(0, 1000),
             voiceClarity = prefs[Keys.VOICE_CLARITY] ?: false,
             nightMode = prefs[Keys.NIGHT_MODE] ?: false,
             volumeBoostPercent = (prefs[Keys.VOLUME_BOOST] ?: 100).coerceIn(0, 300),
@@ -605,6 +617,7 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.VIRTUALIZER] = state.virtualizer.coerceIn(0, 1000)
             prefs[Keys.PREAMP_DB] = state.preampDb.coerceIn(-12f, 12f)
             prefs[Keys.REVERB_PRESET] = state.reverbPreset.name
+            prefs[Keys.REVERB_STRENGTH] = state.reverbStrength.coerceIn(0, 1000)
             prefs[Keys.VOICE_CLARITY] = state.voiceClarity
             prefs[Keys.NIGHT_MODE] = state.nightMode
             prefs[Keys.VOLUME_BOOST] = state.volumeBoostPercent.coerceIn(0, 300)
@@ -627,6 +640,7 @@ class SettingsStore(private val context: Context) {
             obj.put("virt", p.virtualizer)
             obj.put("preamp", p.preampDb.toDouble())
             obj.put("reverb", p.reverbPreset.name)
+            obj.put("reverbStrength", p.reverbStrength.coerceIn(0, 1000))
             obj.put("loudnessMb", p.loudnessEnhancerGainMb)
             obj.put("balance", p.stereoBalance.toDouble())
             obj.put("mono", p.monoEnabled)
@@ -676,6 +690,7 @@ class SettingsStore(private val context: Context) {
                             virtualizer = o.optInt("virt", 0).coerceIn(0, 1000),
                             preampDb = o.optDouble("preamp", 0.0).toFloat().coerceIn(-12f, 12f),
                             reverbPreset = rev,
+                            reverbStrength = o.optInt("reverbStrength", 550).coerceIn(0, 1000),
                             loudnessEnhancerGainMb = o.optInt("loudnessMb", 0).coerceIn(0, 1200),
                             stereoBalance = o.optDouble("balance", 0.0).toFloat().coerceIn(-1f, 1f),
                             monoEnabled = o.optBoolean("mono", false),
@@ -813,6 +828,18 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setSavedBrightness(brightness: Float) {
         context.veloDataStore.edit { it[Keys.SAVED_BRIGHTNESS] = brightness.coerceIn(0.02f, 1.0f) }
+    }
+
+    suspend fun setVideoNightModeEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.VIDEO_NIGHT_MODE_ENABLED] = enabled }
+    }
+
+    suspend fun setVideoNightModeIntensity(intensity: Float) {
+        context.veloDataStore.edit { it[Keys.VIDEO_NIGHT_MODE_INTENSITY] = intensity.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setVideoNightModeGesture(gesture: VideoNightModeGesture) {
+        context.veloDataStore.edit { it[Keys.VIDEO_NIGHT_MODE_GESTURE] = gesture.name }
     }
 
     suspend fun setAppThemeId(themeId: String) {

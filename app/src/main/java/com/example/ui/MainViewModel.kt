@@ -320,7 +320,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             bassBoostSupported = sup.bassBoost,
             virtualizerSupported = sup.virtualizer,
             loudnessSupported = sup.loudnessEnhancer,
-            reverbSupported = sup.presetReverb,
+            // Reverb runs via Media3 BoostAudioProcessor Schroeder DSP so it is supported on all devices.
+            reverbSupported = true,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, EqualizerUiState())
     val customEqPresets: StateFlow<List<com.example.data.model.CustomEqPreset>> = repo.customEqPresets
@@ -1350,6 +1351,25 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { repo.setSavedBrightness(brightness) }
     }
 
+    fun setVideoNightModeEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setVideoNightModeEnabled(enabled) }
+    }
+
+    fun setVideoNightModeIntensity(intensity: Float) {
+        viewModelScope.launch { repo.setVideoNightModeIntensity(intensity.coerceIn(0f, 1f)) }
+    }
+
+    fun setVideoNightModeGesture(gesture: com.example.data.model.VideoNightModeGesture) {
+        viewModelScope.launch { repo.setVideoNightModeGesture(gesture) }
+    }
+
+    fun commitVideoNightMode(enabled: Boolean, intensity: Float) {
+        viewModelScope.launch {
+            repo.setVideoNightModeEnabled(enabled)
+            repo.setVideoNightModeIntensity(intensity.coerceIn(0f, 1f))
+        }
+    }
+
     fun setAppThemeId(themeId: com.example.ui.theme.AppThemeId) {
         viewModelScope.launch { repo.setAppThemeId(themeId.name) }
     }
@@ -1854,8 +1874,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private fun commitEqualizerState(next: EqualizerUiState, immediatePersist: Boolean = false) {
         lastLocalEqMutationMs = System.currentTimeMillis()
         _liveEqualizerState.value = next
-        // Instant lock-free PCM boost + debounced (~30ms) hardware AudioFX apply on background thread
-        container.audioFxEngine.boostProcessor.boostPercent = next.volumeBoostPercent.coerceIn(0, 300)
+        // Instant lock-free PCM DSP update + debounced (~30ms) hardware AudioFX apply on background thread
+        container.audioFxEngine.applySoftParamsImmediate(next)
         eqAudioApplyFlow.tryEmit(next)
         if (immediatePersist) {
             eqPersistJob?.cancel()
@@ -1864,12 +1884,14 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /**
-     * Live slider drag hook: sends directly to AudioFxEngine via the conflated/debounced
-     * background flow without mutating global StateFlow on every drag frame.
+     * Live slider drag hook: updates software PCM DSP immediately (zero latency) and sends
+     * hardware FX updates via the conflated/debounced background flow.
      */
     fun dragEqualizerState(next: EqualizerUiState) {
         lastLocalEqMutationMs = System.currentTimeMillis()
-        container.audioFxEngine.boostProcessor.boostPercent = next.volumeBoostPercent.coerceIn(0, 300)
+        if (!eqBypassActive) {
+            container.audioFxEngine.applySoftParamsImmediate(next)
+        }
         eqAudioApplyFlow.tryEmit(next)
     }
 
@@ -1943,7 +1965,19 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun updateReverbPreset(preset: ReverbPreset) {
         val current = _liveEqualizerState.value
-        commitEqualizerState(current.copy(enabled = true, reverbPreset = preset), immediatePersist = true)
+        val nextStrength = if (preset != ReverbPreset.NONE && current.reverbStrength <= 0) 550 else current.reverbStrength
+        commitEqualizerState(
+            current.copy(enabled = true, reverbPreset = preset, reverbStrength = nextStrength),
+            immediatePersist = true,
+        )
+    }
+
+    fun updateReverbStrength(strength: Int) {
+        val current = _liveEqualizerState.value
+        commitEqualizerState(
+            current.copy(enabled = true, reverbStrength = strength.coerceIn(0, 1000)),
+            immediatePersist = true,
+        )
     }
 
     fun toggleVoiceClarity(enabled: Boolean) {
@@ -1987,6 +2021,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 monoEnabled = false,
                 vocalReduceEnabled = false,
                 reverbPreset = ReverbPreset.NONE,
+                reverbStrength = 0,
             )
             container.audioFxEngine.applyState(flat)
         } else {
@@ -2046,6 +2081,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             virtualizer = s.virtualizer,
             preampDb = s.preampDb,
             reverbPreset = s.reverbPreset,
+            reverbStrength = s.reverbStrength,
             loudnessEnhancerGainMb = s.loudnessEnhancerGainMb,
             stereoBalance = s.stereoBalance,
             monoEnabled = s.monoEnabled,
@@ -2080,6 +2116,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             virtualizer = preset.virtualizer,
             preampDb = preset.preampDb,
             reverbPreset = preset.reverbPreset,
+            reverbStrength = preset.reverbStrength,
             loudnessEnhancerGainMb = preset.loudnessEnhancerGainMb,
             stereoBalance = preset.stereoBalance,
             monoEnabled = preset.monoEnabled,

@@ -148,10 +148,12 @@ fun RedesignedEqualizerPanel(
     onToggleVocalReduce: (Boolean) -> Unit,
     onTogglePerMediaMemory: (Boolean) -> Unit,
     onSelectReverb: (ReverbPreset) -> Unit,
+    onUpdateReverbStrength: (Int) -> Unit = {},
     onToggleVoiceClarity: (Boolean) -> Unit,
     onToggleNightMode: (Boolean) -> Unit,
     onToggleSkipSilence: (Boolean) -> Unit,
     onPitchChange: (Float) -> Unit,
+    onPitchDrag: ((Float) -> Unit)? = null,
     onResetEq: () -> Unit,
     onPersistEqNow: () -> Unit = {},
     onSetMeterActive: ((Boolean) -> Unit)? = null,
@@ -526,148 +528,251 @@ fun RedesignedEqualizerPanel(
             onBoostCommit = onBoostCommit,
         )
 
-        // 5. Tone, Spatial, Loudness, Balance & Reverb
+        // 5. Tone & Spatial DSP
         ThemedSurfaceCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Tone & Spatial DSP", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Tone & Spatial DSP",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = theme.colors.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = {
+                            val reset = active.copy(
+                                preampDb = 0f,
+                                bassBoost = 0,
+                                virtualizer = 0,
+                                loudnessEnhancerGainMb = 0,
+                                stereoBalance = 0f,
+                                reverbPreset = ReverbPreset.NONE,
+                                reverbStrength = 550,
+                            )
+                            pushCommit(reset)
+                            onUpdatePreamp(0f)
+                            onUpdateBass(0)
+                            onUpdateVirtualizer(0)
+                            onUpdateLoudnessGainMb(0)
+                            onUpdateStereoBalance(0f)
+                            onSelectReverb(ReverbPreset.NONE)
+                            onUpdateReverbStrength(550)
+                        },
+                        modifier = Modifier.testTag("eq_dsp_card_reset_btn"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.RestartAlt,
+                            contentDescription = "Reset Tone & Spatial DSP",
+                            tint = theme.colors.onSurface,
+                        )
+                    }
+                }
 
+                // Preamp Gain
                 EqLabeledSlider(
                     label = "Preamp Gain",
                     valueText = "${if (active.preampDb >= 0f) "+" else ""}${"%.1f".format(active.preampDb)} dB",
                     value = active.preampDb,
                     range = -12f..12f,
                     enabled = effectiveEnabled,
+                    onReset = if (abs(active.preampDb) > 0.05f) {
+                        {
+                            pushCommit(active.copy(preampDb = 0f))
+                            onUpdatePreamp(0f)
+                        }
+                    } else null,
                     onChange = { pushDrag(active.copy(enabled = true, presetName = "Custom", preampDb = it)) },
                     onFinish = {
                         pushCommit(draftState)
                         onUpdatePreamp(draftState.preampDb)
                     },
                 )
+
+                HorizontalDivider(color = theme.colors.outlineVariant.copy(alpha = 0.45f))
+
+                // Bass Boost
                 EqLabeledSlider(
-                    label = if (active.bassBoostSupported) "Bass Boost" else "Bass Boost (Unavailable)",
-                    valueText = if (active.bassBoostSupported) "${(active.bassBoost / 10f).safeRoundToInt(0)}%" else "N/A",
+                    label = "Bass Boost",
+                    valueText = "${(active.bassBoost / 10f).safeRoundToInt(0)}%",
                     value = active.bassBoost.toFloat(),
                     range = 0f..1000f,
-                    enabled = effectiveEnabled && active.bassBoostSupported,
+                    enabled = effectiveEnabled,
+                    isSupported = true,
+                    onReset = if (active.bassBoost > 0) {
+                        {
+                            pushCommit(active.copy(bassBoost = 0))
+                            onUpdateBass(0)
+                        }
+                    } else null,
                     onChange = { pushDrag(active.copy(enabled = true, presetName = "Custom", bassBoost = it.safeRoundToInt(0))) },
                     onFinish = {
                         pushCommit(draftState)
                         onUpdateBass(draftState.bassBoost)
                     },
                 )
-                if (!active.bassBoostSupported) {
-                    Text(
-                        text = "Bass Boost hardware effect is not supported on this device.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = theme.colors.onSurfaceVariant,
-                    )
-                }
+
+                HorizontalDivider(color = theme.colors.outlineVariant.copy(alpha = 0.45f))
+
+                // Virtualizer / Surround
                 EqLabeledSlider(
-                    label = if (active.virtualizerSupported) "Virtualizer / Surround" else "Virtualizer / Surround (Unavailable)",
-                    valueText = if (active.virtualizerSupported) "${(active.virtualizer / 10f).safeRoundToInt(0)}%" else "N/A",
+                    label = "Virtualizer / Surround",
+                    valueText = "${(active.virtualizer / 10f).safeRoundToInt(0)}%",
                     value = active.virtualizer.toFloat(),
                     range = 0f..1000f,
-                    enabled = effectiveEnabled && active.virtualizerSupported,
+                    enabled = effectiveEnabled,
+                    isSupported = true,
+                    onReset = if (active.virtualizer > 0) {
+                        {
+                            pushCommit(active.copy(virtualizer = 0))
+                            onUpdateVirtualizer(0)
+                        }
+                    } else null,
                     onChange = { pushDrag(active.copy(enabled = true, presetName = "Custom", virtualizer = it.safeRoundToInt(0))) },
                     onFinish = {
                         pushCommit(draftState)
                         onUpdateVirtualizer(draftState.virtualizer)
                     },
                 )
-                if (!active.virtualizerSupported) {
-                    Text(
-                        text = "Virtualizer hardware effect is not supported on this device.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = theme.colors.onSurfaceVariant,
-                    )
-                }
+
+                HorizontalDivider(color = theme.colors.outlineVariant.copy(alpha = 0.45f))
+
+                // Loudness Enhancer
                 EqLabeledSlider(
-                    label = if (active.loudnessSupported) "Loudness Enhancer" else "Loudness Enhancer (Software DSP)",
+                    label = "Loudness Enhancer",
                     valueText = "+${"%.1f".format(active.loudnessEnhancerGainMb / 100f)} dB",
                     value = active.loudnessEnhancerGainMb.toFloat(),
                     range = 0f..1200f,
                     enabled = effectiveEnabled,
+                    isSupported = true,
+                    onReset = if (active.loudnessEnhancerGainMb > 0) {
+                        {
+                            pushCommit(active.copy(loudnessEnhancerGainMb = 0))
+                            onUpdateLoudnessGainMb(0)
+                        }
+                    } else null,
                     onChange = { pushDrag(active.copy(enabled = true, loudnessEnhancerGainMb = it.safeRoundToInt(0))) },
                     onFinish = {
                         pushCommit(draftState)
                         onUpdateLoudnessGainMb(draftState.loudnessEnhancerGainMb)
                     },
                 )
-                if (!active.loudnessSupported) {
-                    Text(
-                        text = "Hardware loudness enhancer unavailable; using built-in software boost limiter.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = theme.colors.onSurfaceVariant,
-                    )
-                }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "Stereo Balance",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = theme.colors.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    val balPct = (active.stereoBalance * 100f).safeRoundToInt(0)
-                    Text(
-                        text = when {
-                            abs(balPct) <= 2 -> "Center"
-                            balPct < 0 -> "L ${abs(balPct)}%"
-                            else -> "R $balPct%"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = theme.colors.primary,
-                    )
-                    TextButton(
-                        onClick = {
+                HorizontalDivider(color = theme.colors.outlineVariant.copy(alpha = 0.45f))
+
+                // Stereo Balance (-100..+100)
+                val balPct = (active.stereoBalance * 100f).safeRoundToInt(0)
+                EqLabeledSlider(
+                    label = "Stereo Balance",
+                    valueText = when {
+                        abs(balPct) <= 2 -> "0"
+                        balPct < 0 -> "$balPct"
+                        else -> "+$balPct"
+                    },
+                    value = active.stereoBalance,
+                    range = -1f..1f,
+                    enabled = true,
+                    onReset = if (abs(balPct) > 0) {
+                        {
                             pushCommit(active.copy(stereoBalance = 0f))
                             onUpdateStereoBalance(0f)
-                        },
-                    ) {
-                        Text("Center")
-                    }
-                }
-                Slider(
-                    value = active.stereoBalance,
-                    onValueChange = { pushDrag(active.copy(stereoBalance = it.coerceIn(-1f, 1f))) },
-                    onValueChangeFinished = {
+                        }
+                    } else null,
+                    onChange = { pushDrag(active.copy(stereoBalance = it.coerceIn(-1f, 1f))) },
+                    onFinish = {
                         pushCommit(draftState)
                         onUpdateStereoBalance(draftState.stereoBalance)
                     },
-                    valueRange = -1f..1f,
                 )
 
-                HorizontalDivider(color = theme.colors.outlineVariant.copy(alpha = 0.5f))
+                HorizontalDivider(color = theme.colors.outlineVariant.copy(alpha = 0.45f))
 
-                Text(
-                    text = if (active.reverbSupported) "Reverb Environment" else "Reverb Environment (Unavailable on device)",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = theme.colors.onSurface,
-                )
-                if (!active.reverbSupported) {
-                    Text(
-                        text = "Preset Reverb hardware effect is not supported on this device.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = theme.colors.onSurfaceVariant,
-                    )
-                }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    ReverbPreset.entries.forEach { preset ->
-                        FilterChip(
-                            selected = active.reverbPreset == preset,
-                            enabled = active.reverbSupported || preset == ReverbPreset.NONE,
-                            onClick = { onSelectReverb(preset) },
-                            label = { Text(preset.label, maxLines = 1) },
-                            modifier = Modifier.heightIn(min = 48.dp),
+                // Reverb Environment
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Reverb Environment",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = theme.colors.onSurface,
+                            modifier = Modifier.weight(1f),
                         )
+                        if (active.reverbPreset != ReverbPreset.NONE) {
+                            IconButton(
+                                onClick = {
+                                    pushCommit(active.copy(reverbPreset = ReverbPreset.NONE, reverbStrength = 550))
+                                    onSelectReverb(ReverbPreset.NONE)
+                                    onUpdateReverbStrength(550)
+                                },
+                                modifier = Modifier.testTag("eq_reverb_reset_btn"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.RestartAlt,
+                                    contentDescription = "Reset Reverb",
+                                    tint = theme.colors.onSurface,
+                                )
+                            }
+                        }
                     }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ReverbPreset.entries.forEach { preset ->
+                            val selected = active.reverbPreset == preset
+                            FilterChip(
+                                selected = selected,
+                                enabled = active.reverbSupported && (effectiveEnabled || preset == ReverbPreset.NONE),
+                                onClick = {
+                                    val nextStrength = if (preset != ReverbPreset.NONE && active.reverbStrength <= 0) 550 else active.reverbStrength
+                                    pushCommit(active.copy(enabled = if (preset != ReverbPreset.NONE) true else active.enabled, reverbPreset = preset, reverbStrength = nextStrength))
+                                    onSelectReverb(preset)
+                                },
+                                label = {
+                                    Text(
+                                        text = preset.label,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                        maxLines = 1,
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = theme.colors.primary,
+                                    selectedLabelColor = theme.colors.onPrimary,
+                                ),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                        }
+                    }
+
+                    EqLabeledSlider(
+                        label = "Reverb Intensity",
+                        valueText = "${(active.reverbStrength / 10f).safeRoundToInt(0)}%",
+                        value = active.reverbStrength.toFloat(),
+                        range = 0f..1000f,
+                        enabled = effectiveEnabled && active.reverbPreset != ReverbPreset.NONE,
+                        isSupported = active.reverbSupported,
+                        onReset = if (active.reverbPreset != ReverbPreset.NONE && active.reverbStrength != 550) {
+                            {
+                                pushCommit(active.copy(reverbStrength = 550))
+                                onUpdateReverbStrength(550)
+                            }
+                        } else null,
+                        onChange = { pushDrag(active.copy(enabled = true, reverbStrength = it.safeRoundToInt(0))) },
+                        onFinish = {
+                            pushCommit(draftState)
+                            onUpdateReverbStrength(draftState.reverbStrength)
+                        },
+                    )
                 }
             }
         }
@@ -676,10 +781,21 @@ fun RedesignedEqualizerPanel(
         ThemedSurfaceCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("Audio Routing & Smart DSP", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Audio Routing & Smart DSP",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = theme.colors.onSurface,
+                )
+                Text(
+                    text = "صرف پلے بیک میں",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = theme.colors.primary,
+                )
+                Spacer(Modifier.height(2.dp))
 
                 // Output Device Picker Row
                 Surface(
@@ -718,22 +834,32 @@ fun RedesignedEqualizerPanel(
                 }
 
                 Spacer(Modifier.height(6.dp))
-                EqToggleItem("Per-song / folder EQ memory", "Auto-apply saved EQ per track or folder", active.perMediaMemoryEnabled, onTogglePerMediaMemory)
-                EqToggleItem("Mono audio", "Combine left and right into balanced mono", active.monoEnabled, onToggleMono)
-                EqToggleItem("Karaoke / Vocal Reduce (Experimental)", "Center-channel cancellation; best on stereo mixes", active.vocalReduceEnabled, onToggleVocalReduce)
-                EqToggleItem("Voice clarity boost", "Lift speech & recitation intelligibility", active.voiceClarity, onToggleVoiceClarity)
-                EqToggleItem("Night mode compressor", "Quiet loud explosions, lift soft dialogue", active.nightMode, onToggleNightMode)
-                EqToggleItem("Skip silence", "Jump past silent gaps automatically", skipSilence, onToggleSkipSilence)
+                EqToggleItem("Per-song / folder EQ memory", "ہر گانے یا فولڈر کے لیے ایکولائزر ترتیب یاد رکھے", active.perMediaMemoryEnabled, onTogglePerMediaMemory)
+                EqToggleItem("Mono audio", "بائیں اور دائیں آواز کو ایک متوازن چینل میں ملائے", active.monoEnabled, onToggleMono)
+                EqToggleItem("Karaoke / Vocal Reduce", "درمیانی گلوکاری کم کرے (بہترین اثر صرف اسٹیریو پر)", active.vocalReduceEnabled, onToggleVocalReduce)
+                EqToggleItem("Voice clarity boost", "تقریر اور مکالموں کو صاف اور نمایاں کرے", active.voiceClarity, onToggleVoiceClarity)
+                EqToggleItem("Night mode compressor", "تیز آوازیں دھیمی اور ہلکی آوازیں واضح کرے", active.nightMode, onToggleNightMode)
+                EqToggleItem("Skip silence", "خالی خاموش حصوں کو خود بخود آگے بڑھائے", skipSilence, onToggleSkipSilence)
 
-                Spacer(Modifier.height(6.dp))
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 6.dp),
+                    color = theme.colors.outlineVariant.copy(alpha = 0.45f),
+                )
                 EqLabeledSlider(
                     label = "Audio Pitch",
+                    badge = "فوری اثر",
+                    description = "آواز کا سر نیچا یا اونچا کریں • صرف پلے بیک میں",
                     valueText = "${"%.2f".format(pitch)}x",
+                    valueTextProvider = { "${"%.2f".format(it)}x" },
                     value = pitch,
                     range = 0.5f..2.0f,
                     enabled = true,
+                    onReset = if (abs(pitch - 1.0f) > 0.01f) {
+                        { onPitchChange(1.0f) }
+                    } else null,
                     onChange = {},
                     onFinish = {},
+                    directOnDrag = onPitchDrag ?: onPitchChange,
                     directOnChange = onPitchChange,
                 )
             }
@@ -1061,6 +1187,12 @@ private fun EqLabeledSlider(
     enabled: Boolean,
     onChange: (Float) -> Unit,
     onFinish: () -> Unit,
+    isSupported: Boolean = true,
+    description: String? = null,
+    badge: String? = null,
+    onReset: (() -> Unit)? = null,
+    valueTextProvider: ((Float) -> String)? = null,
+    directOnDrag: ((Float) -> Unit)? = null,
     directOnChange: ((Float) -> Unit)? = null,
 ) {
     var localVal by remember { mutableFloatStateOf(value) }
@@ -1068,18 +1200,82 @@ private fun EqLabeledSlider(
     LaunchedEffect(value) {
         if (!dragging) localVal = value
     }
+    val effectiveEnabled = enabled && isSupported
+    val displayVal = if (directOnChange != null) localVal else value
+    val shownText = when {
+        !isSupported -> "Unsupported"
+        valueTextProvider != null && dragging -> valueTextProvider(displayVal)
+        else -> valueText
+    }
+
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            Text(valueText, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (effectiveEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (badge != null && isSupported) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                        ) {
+                            Text(
+                                text = badge,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                if (description != null && isSupported) {
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        softWrap = true,
+                    )
+                }
+            }
+            Text(
+                text = shownText,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (effectiveEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+            if (onReset != null && isSupported) {
+                IconButton(onClick = onReset) {
+                    Icon(
+                        imageVector = Icons.Rounded.RestartAlt,
+                        contentDescription = "Reset $label",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
         }
         Slider(
             value = if (directOnChange != null) localVal else value,
-            enabled = enabled,
+            enabled = effectiveEnabled,
             onValueChange = { v ->
                 if (directOnChange != null) {
                     dragging = true
                     localVal = v
+                    directOnDrag?.invoke(v)
                 } else {
                     onChange(v)
                 }
@@ -1105,12 +1301,27 @@ private fun EqToggleItem(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 6.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                softWrap = true,
+            )
         }
         Spacer(Modifier.width(8.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange)

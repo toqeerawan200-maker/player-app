@@ -404,7 +404,8 @@ object AudioEditorEngine {
             val hasSpeedPitch = abs(editList.speed - 1f) > 0.01f || abs(editList.pitch - 1f) > 0.01f
             val hasTrim = startMs > 100L || (editList.sourceDurationMs > 0L && endMs < editList.sourceDurationMs - 100L)
             val hasEnvelope = editList.fadeInMs > 0L || editList.fadeOutMs > 0L || editList.normalize || abs(editList.gainMultiplier - 1f) > 0.01f
-            val needsSampleDsp = editList.reverse || editList.eqParams != null ||
+            val hasEq = editList.eqParams?.isFlat == false
+            val needsSampleDsp = editList.reverse || hasEq ||
                 editList.deletedRanges.isNotEmpty() || editList.silencedRanges.isNotEmpty() ||
                 (hasSpeedPitch && (hasTrim || hasEnvelope || ringtoneTarget != null || format != AudioOutputFormat.M4A_AAC))
 
@@ -436,10 +437,15 @@ object AudioEditorEngine {
                 ).getOrThrow()
             }
 
-            // Sample-level DSP (bounded safely to avoid OOM on huge files)
-            val maxSamples = 12_000_000
-            var pcm = decodeToPcm(context, sourceUri, startMs, endMs, maxSamples = maxSamples)
+            // Sample-level DSP (bounded safely to avoid OOM on huge files; fail loudly rather than silently truncating)
+            val maxSamples = 24_000_000
+            val decoded = decodeToPcm(context, sourceUri, startMs, endMs, maxSamples = maxSamples)
+            var pcm = decoded
             require(pcm.samples.isNotEmpty()) { "Could not decode audio samples for export." }
+            val expectedDurMs = (endMs - startMs).coerceAtLeast(0L)
+            if (pcm.samples.size >= maxSamples - 4096 && expectedDurMs > pcm.durationMs + 2500L) {
+                error("منتخب آڈیو حصہ زیادہ لمبا ہے (زیادہ سے زیادہ تقریباً 4.5 منٹ پر Cut/EQ/Reverse چلتا ہے)۔ پہلے اسے Trim کریں۔")
+            }
 
             // Apply silenced ranges (relative to trimStart)
             for (r in editList.silencedRanges) {
@@ -481,6 +487,162 @@ object AudioEditorEngine {
                 ringtoneTarget = ringtoneTarget,
                 onProgress = onProgress,
             ).getOrThrow()
+        }
+    }
+
+    /**
+     * Exports a segment-based [AudioTimelineState] produced by the redesigned Audio Editor.
+     * Supports Keep Selection, Cut Middle, Delete Start/End, per-segment Reverse/Mute/Fade,
+     * Volume (0..200%), Normalize, pitch-preserving Speed (0.5x..2.0x), Extract Clip,
+     * custom file naming, and optional Split into 2 files on Save.
+     */
+    suspend fun exportTimeline(
+        context: Context,
+        sourceUri: Uri,
+        timeline: AudioTimelineState,
+        customFileName: String,
+        format: AudioOutputFormat,
+        isExtractClip: Boolean = false,
+        onProgress: (Float) -> Unit,
+    ): Result<ExportOutput> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(timeline.segments.isNotEmpty()) { "کوئی آڈیو حصہ موجود نہیں ہے۔" }
+            val safeName = MediaOutputStore.sanitizeName(customFileName, "VeloAudio")
+            val totalRawMs = timeline.rawDurationMs
+            require(totalRawMs >= 100L) { "آڈیو کا دورانیہ محفوظ کرنے کے لیے بہت چھوٹا ہے۔" }
+
+            // Safety bound to prevent OOM while guaranteeing we fail loudly instead of silently truncating
+            val maxTotalSamples = 24_000_000
+            val estSeconds = totalRawMs / 1000.0
+            if (estSeconds > 275.0) {
+                error("منتخب آڈیو زیادہ لمبی ہے (${(estSeconds / 60).toInt()} منٹ)۔ اس آلے کی میموری حد تقریباً 4.5 منٹ ہے۔ پہلے چھوٹا حصہ رکھیں (Keep Selection)۔")
+            }
+
+            MediaOutputStore.ensureEnoughSpace(context)
+            onProgress(0.05f)
+
+            val segCount = timeline.segments.size
+            var assembled: DecodedPcm? = null
+            timeline.segments.forEachIndexed { idx, seg ->
+                currentCoroutineContext().ensureActive()
+                if (seg.durationMs < 20L) return@forEachIndexed
+                val rawPcm = decodeToPcm(
+                    context = context,
+                    uri = sourceUri,
+                    startMs = seg.srcStartMs,
+                    endMs = seg.srcEndMs,
+                    maxSamples = maxTotalSamples,
+                )
+                require(rawPcm.samples.isNotEmpty()) { "آڈیو کا حصہ (${seg.srcStartMs / 1000}s–${seg.srcEndMs / 1000}s) پڑھا نہیں جا سکا۔" }
+                var processed = rawPcm
+                if (processed.samples.size >= maxTotalSamples - 4096 && seg.durationMs > processed.durationMs + 2500L) {
+                    error("آڈیو حصہ میموری حد سے بڑا ہے؛ پہلے Keep Selection سے چھوٹا حصہ منتخب کریں۔")
+                }
+                if (seg.muted) {
+                    val zeroed = ShortArray(processed.samples.size)
+                    processed = DecodedPcm(zeroed, processed.sampleRate, processed.channelCount, processed.durationMs)
+                } else {
+                    if (seg.reversed) {
+                        processed = reverse(processed)
+                    }
+                    if (seg.fadeInMs > 0L || seg.fadeOutMs > 0L) {
+                        processed = applyFade(processed, seg.fadeInMs, seg.fadeOutMs)
+                    }
+                }
+                assembled = if (assembled == null) {
+                    processed
+                } else {
+                    val prev = assembled
+                    if (prev.samples.size + processed.samples.size > maxTotalSamples) {
+                        error("کل آڈیو میموری حد سے زیادہ بڑی ہے؛ پہلے چھوٹا حصہ منتخب کریں۔")
+                    }
+                    mergePcm(prev, processed)
+                }
+                onProgress(0.05f + ((idx + 1).toFloat() / segCount.toFloat()) * 0.45f)
+            }
+
+            var finalPcm = assembled ?: error("کوئی آڈیو ڈیٹا تیار نہیں ہو سکا۔")
+            if (timeline.normalize) {
+                finalPcm = normalize(finalPcm)
+            }
+            val gainMult = (timeline.volumePercent / 100f).coerceIn(0f, 2f)
+            if (abs(gainMult - 1f) >= 0.01f) {
+                finalPcm = applyGain(finalPcm, gainMult)
+            }
+            onProgress(0.60f)
+
+            val safeSpeed = if (timeline.speed.isFinite()) timeline.speed.coerceIn(0.5f, 2.0f) else 1f
+            if (abs(safeSpeed - 1f) >= 0.02f) {
+                finalPcm = applySpeedPitchToPcm(
+                    context = context,
+                    pcm = finalPcm,
+                    speed = safeSpeed,
+                    pitch = 1.0f,
+                    onProgress = { p -> onProgress(0.60f + p * 0.20f) },
+                ).getOrThrow()
+            }
+            onProgress(0.80f)
+
+            val splitRaw = timeline.splitTimelineMs
+            if (!isExtractClip && splitRaw != null && splitRaw > 300L && splitRaw < totalRawMs - 300L) {
+                val scaledSplitMs = (splitRaw / safeSpeed).toLong().coerceIn(250L, (finalPcm.durationMs - 250L).coerceAtLeast(250L))
+                val idx = msToFrameAlignedIndex(scaledSplitMs, finalPcm)
+                val part1 = withUpdatedDuration(finalPcm.samples.copyOfRange(0, idx), finalPcm.sampleRate, finalPcm.channelCount)
+                val part2 = withUpdatedDuration(finalPcm.samples.copyOfRange(idx, finalPcm.samples.size), finalPcm.sampleRate, finalPcm.channelCount)
+                val out1 = exportPcmToFileWithExactName(context, part1, "${safeName}_part1", format) { p ->
+                    onProgress(0.80f + p * 0.095f)
+                }.getOrThrow()
+                val out2 = exportPcmToFileWithExactName(context, part2, "${safeName}_part2", format) { p ->
+                    onProgress(0.90f + p * 0.095f)
+                }.getOrThrow()
+                onProgress(1f)
+                out1.copy(extraOutputs = listOf(out1.displayName, out2.displayName))
+            } else {
+                val out = exportPcmToFileWithExactName(context, finalPcm, safeName, format) { p ->
+                    onProgress(0.80f + p * 0.20f)
+                }.getOrThrow()
+                onProgress(1f)
+                out
+            }
+        }
+    }
+
+    private suspend fun exportPcmToFileWithExactName(
+        context: Context,
+        pcm: DecodedPcm,
+        cleanBaseName: String,
+        format: AudioOutputFormat,
+        onProgress: (Float) -> Unit,
+    ): Result<ExportOutput> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(pcm.samples.isNotEmpty()) { "آڈیو ڈیٹا خالی ہے۔" }
+            MediaOutputStore.ensureEnoughSpace(context)
+            val temp = MediaOutputStore.newTempFile(context, "export", format.ext)
+            try {
+                if (format == AudioOutputFormat.WAV_PCM) {
+                    onProgress(0.4f)
+                    writeWav(temp, pcm.samples, pcm.sampleRate, pcm.channelCount)
+                    onProgress(0.9f)
+                } else {
+                    encodePcmToM4a(temp, pcm.samples, pcm.sampleRate, pcm.channelCount) { p ->
+                        onProgress(0.05f + p * 0.88f)
+                    }
+                }
+                val base = MediaOutputStore.sanitizeName(cleanBaseName, "VeloAudio")
+                val stamp = (System.currentTimeMillis() % 10_000L).toString().padStart(4, '0')
+                val displayName = "${base}_$stamp.${format.ext}"
+                MediaOutputStore.publishAudioToMediaStore(
+                    context = context,
+                    sourceTempFile = temp,
+                    displayName = displayName,
+                    mimeType = format.mime,
+                    title = base,
+                    durationMs = pcm.durationMs,
+                    ringtoneTarget = null,
+                )
+            } finally {
+                runCatching { temp.delete() }
+            }
         }
     }
 
@@ -900,6 +1062,47 @@ object AudioEditorEngine {
         }
     }
 
+    suspend fun splitAudioAtPosition(
+        context: Context,
+        sourceUri: Uri,
+        baseTitle: String,
+        durationMs: Long,
+        splitMs: Long,
+        outputFormat: AudioOutputFormat = AudioOutputFormat.M4A_AAC,
+        onProgress: (Float) -> Unit,
+    ): Result<ExportOutput> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(durationMs > 1200L) { "آڈیو Split کرنے کے لیے بہت چھوٹی ہے۔" }
+            val safeSplit = splitMs.coerceIn(400L, durationMs - 400L)
+            val part1 = trimOrFadeOrGainAudio(
+                context = context,
+                sourceUri = sourceUri,
+                baseTitle = baseTitle,
+                suffix = "part1",
+                startMs = 0L,
+                endMs = safeSplit,
+                outputFormat = outputFormat,
+                onProgress = { p -> onProgress(p * 0.49f) },
+            ).getOrThrow()
+            currentCoroutineContext().ensureActive()
+            val part2 = trimOrFadeOrGainAudio(
+                context = context,
+                sourceUri = sourceUri,
+                baseTitle = baseTitle,
+                suffix = "part2",
+                startMs = safeSplit,
+                endMs = durationMs,
+                outputFormat = outputFormat,
+                onProgress = { p -> onProgress(0.50f + p * 0.49f) },
+            ).getOrThrow()
+            onProgress(1f)
+            part1.copy(
+                durationMs = part1.durationMs,
+                extraOutputs = listOf(part1.displayName, part2.displayName),
+            )
+        }
+    }
+
     suspend fun mergeAudioTracks(
         context: Context,
         uris: List<Uri>,
@@ -908,7 +1111,7 @@ object AudioEditorEngine {
         onProgress: (Float) -> Unit,
     ): Result<ExportOutput> = withContext(Dispatchers.IO) {
         runCatching {
-            require(uris.size >= 2) { "Select at least 2 audio tracks to merge." }
+            require(uris.size >= 2) { "ضم کرنے کے لیے کم از کم 2 آڈیو فائلیں منتخب کریں۔" }
             MediaOutputStore.ensureEnoughSpace(context, 64L * 1024L * 1024L)
             val allSamples = mutableListOf<ShortArray>()
             var targetRate = 44100
@@ -916,14 +1119,19 @@ object AudioEditorEngine {
             var totalSamples = 0
             uris.forEachIndexed { idx, uri ->
                 currentCoroutineContext().ensureActive()
-                val pcm = decodeToPcm(context, uri, 0L, Long.MAX_VALUE, maxSamples = 12_000_000)
+                val pcm = decodeToPcm(context, uri, 0L, Long.MAX_VALUE, maxSamples = 16_000_000)
                 if (idx == 0) {
                     targetRate = pcm.sampleRate
                     targetChannels = pcm.channelCount
                 }
-                val aligned = if (pcm.channelCount == targetChannels) pcm.samples else remapChannels(pcm.samples, pcm.channelCount, targetChannels)
-                allSamples.add(aligned)
-                totalSamples += aligned.size
+                val chAligned = if (pcm.channelCount == targetChannels) pcm.samples else remapChannels(pcm.samples, pcm.channelCount, targetChannels)
+                val rateAligned = if (pcm.sampleRate == targetRate || targetRate <= 0) {
+                    chAligned
+                } else {
+                    resampleLinear(chAligned, targetChannels, pcm.sampleRate, targetRate)
+                }
+                allSamples.add(rateAligned)
+                totalSamples += rateAligned.size
                 onProgress((idx + 1).toFloat() / uris.size * 0.55f)
             }
             val merged = ShortArray(totalSamples)

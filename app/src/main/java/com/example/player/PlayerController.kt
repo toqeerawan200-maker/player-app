@@ -1283,14 +1283,16 @@ class PlayerController(
         }
     }
 
-    fun setPitch(pitch: Float) {
+    fun setPitch(pitch: Float, persist: Boolean = true) {
         val safePitch = if (pitch.isFinite()) pitch.coerceIn(0.5f, 2.0f) else 1.0f
         val safeSpeed = _uiState.value.playbackSpeed.takeIf { it.isFinite() }?.coerceIn(0.25f, 4.0f) ?: 1.0f
         _uiState.update { it.copy(pitch = safePitch) }
         withPlayer { player ->
             runCatching { player.playbackParameters = PlaybackParameters(safeSpeed, safePitch) }
         }
-        scope.launch { repository.setDefaultPitch(safePitch) }
+        if (persist) {
+            scope.launch { repository.setDefaultPitch(safePitch) }
+        }
     }
 
     fun setSkipSilence(enabled: Boolean) {

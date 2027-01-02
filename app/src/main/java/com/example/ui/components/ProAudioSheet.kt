@@ -155,11 +155,11 @@ fun VolumeBoostCard(
                     }
                     Text(
                         text = when {
-                            isMuted -> "Muted"
-                            isMaxBoost -> "Extreme DSP + Soft Limiter • Protect hearing & speaker"
-                            isHighBoost -> "Above 150% • Soft limiter active, watch speaker volume"
-                            displayBoost > 100 -> "PCM Gain + Hardware Loudness Enhancer active"
-                            else -> "Normal 0–100% output range"
+                            isMuted -> "Muted • صرف پلے بیک میں"
+                            isMaxBoost -> "Extreme DSP + Soft Limiter • صرف پلے بیک میں"
+                            isHighBoost -> "Above 150% • Soft limiter فعال • صرف پلے بیک میں"
+                            displayBoost > 100 -> "PCM Gain + Loudness فعال • صرف پلے بیک میں"
+                            else -> "Normal 0–100% output • صرف پلے بیک میں"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isHighBoost) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -764,10 +764,12 @@ fun ProAudioBottomSheet(
     onToggleVocalReduce: (Boolean) -> Unit = {},
     onTogglePerMediaMemory: (Boolean) -> Unit = {},
     onSelectReverb: (ReverbPreset) -> Unit,
+    onUpdateReverbStrength: (Int) -> Unit = {},
     onToggleVoiceClarity: (Boolean) -> Unit,
     onToggleNightMode: (Boolean) -> Unit,
     onToggleSkipSilence: (Boolean) -> Unit,
     onPitchChange: (Float) -> Unit,
+    onPitchDrag: ((Float) -> Unit)? = null,
     onResetEq: () -> Unit,
     onPersistEqNow: () -> Unit = {},
     onBoostDrag: ((Int) -> Unit)? = null,
@@ -831,10 +833,12 @@ fun ProAudioBottomSheet(
                 onToggleVocalReduce = onToggleVocalReduce,
                 onTogglePerMediaMemory = onTogglePerMediaMemory,
                 onSelectReverb = onSelectReverb,
+                onUpdateReverbStrength = onUpdateReverbStrength,
                 onToggleVoiceClarity = onToggleVoiceClarity,
                 onToggleNightMode = onToggleNightMode,
                 onToggleSkipSilence = onToggleSkipSilence,
                 onPitchChange = onPitchChange,
+                onPitchDrag = onPitchDrag,
                 onResetEq = onResetEq,
                 onPersistEqNow = onPersistEqNow,
                 onSetMeterActive = onSetMeterActive,

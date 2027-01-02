@@ -1,146 +1,228 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
-import android.media.MediaMetadataRetriever
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.RenderEffect
 import android.net.Uri
-import com.example.ui.util.safeRoundToInt
-import com.example.ui.util.safeRoundToLong
+import android.os.Build
+import android.view.TextureView
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.automirrored.rounded.CallSplit
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Audiotrack
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CallSplit
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Crop
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Flip
-import androidx.compose.material.icons.rounded.Gif
+import androidx.compose.material.icons.rounded.GifBox
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Rotate90DegreesCw
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.RotateLeft
+import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.VolumeUp
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.Start
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import com.example.data.model.MediaItemData
 import com.example.editor.CompressPreset
 import com.example.editor.CropAspect
 import com.example.editor.EditorExportState
 import com.example.editor.ExportOutput
-import com.example.editor.VideoColorParams
-import com.example.editor.VideoEditSpec
 import com.example.editor.VideoEditorEngine
+import com.example.editor.VideoEditorSnapshot
+import com.example.editor.VideoTimelineOps
+import com.example.editor.VideoTimelineState
 import com.example.ui.components.formatDuration
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
 
-private enum class VideoEditorTab(val label: String) {
-    TRIM("Trim"),
-    TRANSFORM("Transform"),
-    CROP("Crop"),
-    AUDIO("Audio"),
-    COLOR("Color"),
-    EXPORT("Merge & Export"),
+private enum class VideoToolItem(
+    val label: String,
+    val icon: ImageVector,
+    val description: String,
+    val testTag: String,
+) {
+    TRIM(
+        label = "Trim",
+        icon = Icons.Rounded.Crop,
+        description = "Trim: شروع اور آخر کے باہر کا حصہ ہٹا کر صرف منتخب حصہ رکھتا ہے۔",
+        testTag = "vtool_trim",
+    ),
+    CUT_MIDDLE(
+        label = "Cut Middle",
+        icon = Icons.Rounded.ContentCut,
+        description = "Cut Middle: انتخاب کا درمیانی حصہ ہٹا کر بائیں اور دائیں حصوں کو جوڑتا ہے۔",
+        testTag = "vtool_cut_middle",
+    ),
+    SPLIT(
+        label = "Split at Playhead",
+        icon = Icons.AutoMirrored.Rounded.CallSplit,
+        description = "Split at Playhead: پلے ہیڈ پر تقسیم کا نشان لگاتا ہے؛ Save پر 2 الگ ویڈیوز بنیں گی۔",
+        testTag = "vtool_split",
+    ),
+    SET_START(
+        label = "Set Start",
+        icon = Icons.Rounded.Start,
+        description = "Set Start: پلے ہیڈ کے مقام کو شروع کی حد بناتا ہے۔",
+        testTag = "vtool_set_start",
+    ),
+    SET_END(
+        label = "Set End",
+        icon = Icons.Rounded.Start,
+        description = "Set End: پلے ہیڈ کے مقام کو آخر کی حد بناتا ہے۔",
+        testTag = "vtool_set_end",
+    ),
+    ROTATE(
+        label = "Rotate",
+        icon = Icons.Rounded.RotateRight,
+        description = "Rotate: ویڈیو کو 90 ڈگری بائیں یا دائیں گھماتا ہے۔",
+        testTag = "vtool_rotate",
+    ),
+    MIRROR(
+        label = "Mirror",
+        icon = Icons.Rounded.Flip,
+        description = "Mirror: ویڈیو کو افقی (بائیں/دائیں) یا عمودی (اوپر/نیچے) الٹتا ہے۔",
+        testTag = "vtool_mirror",
+    ),
+    CROP(
+        label = "Crop",
+        icon = Icons.Rounded.Crop,
+        description = "Crop: 9:16، 16:9، 1:1 یا آزاد فریم کاٹنے کے لیے، لائیو پیش نظارہ کے ساتھ۔",
+        testTag = "vtool_crop",
+    ),
+    SPEED(
+        label = "Speed",
+        icon = Icons.Rounded.Speed,
+        description = "Speed: ویڈیو کی رفتار 0.5× سے 2.0× تک بدلتا ہے۔",
+        testTag = "vtool_speed",
+    ),
+    COLOR(
+        label = "Color",
+        icon = Icons.Rounded.Tune,
+        description = "Color: Brightness، Contrast اور Saturation کے لائیو سلائیڈرز۔",
+        testTag = "vtool_color",
+    ),
+    MUTE(
+        label = "Mute",
+        icon = Icons.AutoMirrored.Rounded.VolumeOff,
+        description = "Mute: ویڈیو کی آواز بند یا بحال کرتا ہے۔",
+        testTag = "vtool_mute",
+    ),
+    EXTRACT_AUDIO(
+        label = "Extract Audio",
+        icon = Icons.Rounded.Audiotrack,
+        description = "Extract Audio: اصل ویڈیو کی آواز الگ M4A فائل میں Music/VeloPlay/ پر محفوظ کرتا ہے۔",
+        testTag = "vtool_extract_audio",
+    ),
+    COMPRESS(
+        label = "Compress",
+        icon = Icons.Rounded.Compress,
+        description = "Compress: فائل کا سائز کم کرنے کے لیے کم (480p)، درمیانی (720p) یا زیادہ (1080p) معیار چنیں۔",
+        testTag = "vtool_compress",
+    ),
+    GIF(
+        label = "GIF",
+        icon = Icons.Rounded.GifBox,
+        description = "GIF: منتخب حصے (زیادہ سے زیادہ 6 سیکنڈ) کو Pictures/VeloPlay/ میں GIF بناتا ہے۔",
+        testTag = "vtool_gif",
+    ),
+    FRAME_CAPTURE(
+        label = "Frame Capture",
+        icon = Icons.Rounded.CameraAlt,
+        description = "Frame Capture: پلے ہیڈ کی موجودہ تصویر PNG میں Pictures/VeloPlay/ پر محفوظ کرتا ہے۔",
+        testTag = "vtool_frame_capture",
+    ),
 }
+
+private val EditorCropPresets = listOf(
+    CropAspect.FREE to "آزاد",
+    CropAspect.VERTICAL_9_16 to "9:16",
+    CropAspect.LANDSCAPE_16_9 to "16:9",
+    CropAspect.SQUARE to "1:1",
+)
 
 @OptIn(UnstableApi::class)
 @Composable
 fun VideoEditorScreen(
     initialClips: List<MediaItemData>,
-    allLibraryVideos: List<MediaItemData>,
+    @Suppress("UNUSED_PARAMETER") allLibraryVideos: List<MediaItemData>,
     exportState: EditorExportState,
     onRunExport: (label: String, block: suspend (onProgress: (Float) -> Unit) -> Result<ExportOutput>) -> Unit,
     onCancelExport: () -> Unit,
@@ -149,1099 +231,1214 @@ fun VideoEditorScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val primary = initialClips.firstOrNull() ?: return
     val context = LocalContext.current
-    val primaryUri = remember(primary.uri) { Uri.parse(primary.uri) }
+    val colorScheme = MaterialTheme.colorScheme
+    val primary = remember(initialClips) { initialClips.firstOrNull() }
 
-    var activeTab by rememberSaveable { mutableStateOf(VideoEditorTab.TRIM) }
-    var extraClips by remember {
-        mutableStateOf(if (initialClips.size > 1) initialClips.drop(1) else emptyList())
-    }
-    var showAddClipPicker by remember { mutableStateOf(false) }
-
-    var durationMs by remember(primary.uri) { mutableLongStateOf(primary.durationMs.coerceAtLeast(1000L)) }
-    var videoWidth by remember(primary.uri) { mutableIntStateOf(primary.width) }
-    var videoHeight by remember(primary.uri) { mutableIntStateOf(primary.height) }
-
-    var trimStartMs by remember(primary.uri) { mutableLongStateOf(0L) }
-    var trimEndMs by remember(primary.uri) { mutableLongStateOf(primary.durationMs.coerceAtLeast(1000L)) }
-    var currentPosMs by remember(primary.uri) { mutableLongStateOf(0L) }
-    var isPlaying by remember { mutableStateOf(false) }
-
-    // Transform state
-    var flipH by remember { mutableStateOf(false) }
-    var flipV by remember { mutableStateOf(false) }
-    var rotationDeg by remember { mutableIntStateOf(0) }
-    var speed by remember { mutableFloatStateOf(1f) }
-
-    // Crop state
-    var cropAspect by remember { mutableStateOf(CropAspect.FREE) }
-    var freeLeft by remember { mutableFloatStateOf(0f) }
-    var freeRight by remember { mutableFloatStateOf(0f) }
-    var freeTop by remember { mutableFloatStateOf(0f) }
-    var freeBottom by remember { mutableFloatStateOf(0f) }
-
-    // Audio state
-    var volumePercent by remember { mutableIntStateOf(100) }
-    var muteAudio by remember { mutableStateOf(false) }
-    var fadeInMs by remember { mutableLongStateOf(0L) }
-    var fadeOutMs by remember { mutableLongStateOf(0L) }
-
-    // Color state
-    var brightness by remember { mutableFloatStateOf(0f) }
-    var contrast by remember { mutableFloatStateOf(0f) }
-    var saturation by remember { mutableFloatStateOf(0f) }
-
-    // Export options
-    var compressPreset by remember { mutableStateOf<CompressPreset?>(null) }
-
-    // Thumbnail strip (cached in VideoEditorEngine LruCache)
-    var frames by remember(primary.uri) { mutableStateOf<List<Bitmap>>(emptyList()) }
-
-    BackHandler {
-        if (exportState is EditorExportState.Running) {
-            onCancelExport()
-        } else {
-            onResetExportState()
-            onBack()
-        }
-    }
-
-    // Read accurate video dimensions/duration once on IO if missing
-    LaunchedEffect(primary.uri) {
-        withContext(Dispatchers.IO) {
-            val retriever = MediaMetadataRetriever()
-            try {
-                retriever.setDataSource(context, primaryUri)
-                val dur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-                val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
-                val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
-                if (dur != null && dur > 500L) {
-                    durationMs = dur
-                    if (trimEndMs <= 1000L || trimEndMs > dur) trimEndMs = dur
+    if (primary == null) {
+        BackHandler { onBack() }
+        Surface(modifier = modifier.fillMaxSize(), color = colorScheme.background) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "کوئی ویڈیو منتخب نہیں کی گئی۔",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("واپس جائیں", fontWeight = FontWeight.Bold)
                 }
-                if (w != null && w > 0) videoWidth = w
-                if (h != null && h > 0) videoHeight = h
-            } catch (_: Throwable) {
-            } finally {
-                runCatching { retriever.release() }
             }
         }
-        frames = VideoEditorEngine.loadVideoPreviewFrames(context, primaryUri, durationMs, count = 10)
+        return
     }
 
-    // Dedicated preview ExoPlayer scoped to this screen only (crash-safe)
-    val previewPlayer = remember(primary.uri) {
-        runCatching {
-            ExoPlayer.Builder(context).build().apply {
-                setMediaItem(MediaItem.fromUri(primaryUri))
-                repeatMode = Player.REPEAT_MODE_ONE
-                prepare()
-                playWhenReady = false
-            }
-        }.getOrNull()
+    val primaryUri = remember(primary.uri) { Uri.parse(primary.uri) }
+    val baseTitle = remember(primary.title) {
+        primary.title.substringBeforeLast('.').ifBlank { "VeloVideo" }
+    }
+    val supportsLiveColorEffect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    // Non-destructive timeline state
+    val initialDur = primary.durationMs.coerceAtLeast(1000L)
+    var timeline by remember(primaryUri) {
+        mutableStateOf(
+            VideoTimelineState.initial(
+                sourceDurationMs = initialDur,
+                sourceWidth = primary.width,
+                sourceHeight = primary.height,
+            ),
+        )
+    }
+    var selStartMs by remember(primaryUri) { mutableLongStateOf(0L) }
+    var selEndMs by remember(primaryUri) { mutableLongStateOf(initialDur) }
+    var playheadMs by remember(primaryUri) { mutableLongStateOf(0L) }
+
+    // Undo / Redo stacks
+    val undoStack = remember(primaryUri) { mutableStateListOf<VideoEditorSnapshot>() }
+    val redoStack = remember(primaryUri) { mutableStateListOf<VideoEditorSnapshot>() }
+    var pendingDragSnapshot by remember { mutableStateOf<VideoEditorSnapshot?>(null) }
+    var pendingSliderSnapshot by remember { mutableStateOf<VideoEditorSnapshot?>(null) }
+
+    // UI states
+    var activePanel by remember { mutableStateOf<VideoToolItem?>(null) }
+    var selectedToolInfo by remember { mutableStateOf<String?>(null) }
+    var resultMessage by remember { mutableStateOf("ویڈیو تیار ہے — ٹول منتخب کریں یا ہینڈلز کھینچیں۔") }
+    var resultIsError by remember { mutableStateOf(false) }
+    var showSaveDialog by remember { mutableStateOf(false) }
+    var frames by remember(primaryUri) { mutableStateOf<List<Bitmap>>(emptyList()) }
+
+    // Live ExoPlayer preview
+    var isPlaying by remember { mutableStateOf(false) }
+    var currentSegmentIdx by remember { mutableIntStateOf(-1) }
+    val previewPlayer = remember(primaryUri) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(primaryUri))
+            repeatMode = Player.REPEAT_MODE_OFF
+            prepare()
+        }
     }
 
+    fun snapshot(): VideoEditorSnapshot = VideoEditorSnapshot(
+        timeline = timeline,
+        selStartMs = selStartMs,
+        selEndMs = selEndMs,
+        playheadMs = playheadMs,
+    )
+
+    fun pushUndo(snap: VideoEditorSnapshot = snapshot()) {
+        if (undoStack.size >= 40) undoStack.removeAt(0)
+        undoStack.add(snap)
+        redoStack.clear()
+    }
+
+    fun applySnapshot(snap: VideoEditorSnapshot) {
+        timeline = snap.timeline
+        val maxDur = snap.timeline.rawDurationMs.coerceAtLeast(0L)
+        selStartMs = snap.selStartMs.coerceIn(0L, maxDur)
+        selEndMs = snap.selEndMs.coerceIn(selStartMs, maxDur)
+        playheadMs = snap.playheadMs.coerceIn(0L, maxDur)
+        currentSegmentIdx = -1
+        val pt = VideoTimelineOps.mapTimelineMsToSource(snap.timeline, playheadMs)
+        if (pt != null) previewPlayer.seekTo(pt.sourcePosMs)
+    }
+
+    fun seekToTimelineMs(targetRawMs: Long) {
+        val total = timeline.rawDurationMs.coerceAtLeast(0L)
+        val clamped = targetRawMs.coerceIn(0L, total)
+        playheadMs = clamped
+        val pt = VideoTimelineOps.mapTimelineMsToSource(timeline, clamped) ?: return
+        currentSegmentIdx = pt.segmentIndex
+        previewPlayer.seekTo(pt.sourcePosMs)
+    }
+
+    fun syncPlayerParams() {
+        val safeSpeed = if (timeline.speed.isFinite()) timeline.speed.coerceIn(0.5f, 2.0f) else 1f
+        previewPlayer.playbackParameters = PlaybackParameters(safeSpeed, 1.0f)
+        previewPlayer.volume = if (timeline.mute) 0f else 1f
+    }
+
+    LaunchedEffect(timeline.speed, timeline.mute) {
+        syncPlayerParams()
+    }
+
+    // Listen to ExoPlayer readiness for accurate duration & dimensions
     DisposableEffect(previewPlayer) {
-        val p = previewPlayer ?: return@DisposableEffect onDispose {}
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
             }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    val realDur = previewPlayer.duration
+                    if (realDur > 0L && !timeline.hasEdits && abs(realDur - timeline.sourceDurationMs) > 500L) {
+                        timeline = VideoTimelineState.initial(
+                            sourceDurationMs = realDur,
+                            sourceWidth = timeline.sourceWidth,
+                            sourceHeight = timeline.sourceHeight,
+                        )
+                        selStartMs = 0L
+                        selEndMs = realDur
+                    }
+                }
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0 &&
+                    (timeline.sourceWidth != videoSize.width || timeline.sourceHeight != videoSize.height)
+                ) {
+                    timeline = timeline.copy(
+                        sourceWidth = videoSize.width,
+                        sourceHeight = videoSize.height,
+                    )
+                }
+            }
         }
-        p.addListener(listener)
+        previewPlayer.addListener(listener)
         onDispose {
-            runCatching { p.removeListener(listener) }
-            runCatching { p.release() }
+            previewPlayer.removeListener(listener)
+            previewPlayer.release()
         }
     }
 
-    // Live apply speed / volume / mute to preview player
-    LaunchedEffect(previewPlayer, speed, volumePercent, muteAudio) {
-        val p = previewPlayer ?: return@LaunchedEffect
-        val safeSpeed = if (speed.isFinite()) speed.coerceIn(0.25f, 4f) else 1f
-        runCatching {
-            p.playbackParameters = PlaybackParameters(safeSpeed)
-            p.volume = if (muteAudio) 0f else (volumePercent / 100f).coerceIn(0f, 1f)
-        }
-    }
-
-    // Lightweight position poll only while playing inside editor
-    LaunchedEffect(previewPlayer, isPlaying, trimStartMs, trimEndMs) {
-        val p = previewPlayer ?: return@LaunchedEffect
-        while (isActive && isPlaying) {
-            val pos = p.currentPosition.coerceAtLeast(0L)
-            currentPosMs = pos
-            if (trimEndMs > trimStartMs + 300L && pos >= trimEndMs) {
-                p.seekTo(trimStartMs)
-                currentPosMs = trimStartMs
-            }
-            delay(180L)
-        }
-    }
-
-    val isRunning = exportState is EditorExportState.Running
-    val colorFilterBrightnessOverlay = brightness.coerceIn(-0.5f, 0.5f)
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .displayCutoutPadding()
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-    ) {
-        // Top header bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(
-                onClick = {
-                    if (isRunning) onCancelExport()
-                    onResetExportState()
-                    onBack()
-                },
-                modifier = Modifier.testTag("video_editor_back_btn"),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Video Editor",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = primary.title,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Button(
-                onClick = {
-                    val spec = VideoEditSpec(
-                        sourceUri = primary.uri,
-                        extraClipUris = extraClips.map { it.uri },
-                        baseTitle = primary.title,
-                        sourceWidth = videoWidth,
-                        sourceHeight = videoHeight,
-                        durationMs = durationMs,
-                        trimStartMs = trimStartMs,
-                        trimEndMs = trimEndMs,
-                        flipHorizontal = flipH,
-                        flipVertical = flipV,
-                        rotationDegrees = rotationDeg,
-                        cropAspect = cropAspect,
-                        freeCropLeft = freeLeft,
-                        freeCropRight = freeRight,
-                        freeCropTop = freeTop,
-                        freeCropBottom = freeBottom,
-                        speed = speed,
-                        volumePercent = volumePercent,
-                        mute = muteAudio,
-                        fadeInMs = fadeInMs,
-                        fadeOutMs = fadeOutMs,
-                        colorParams = VideoColorParams(brightness, contrast, saturation),
-                        compressPreset = compressPreset,
-                    )
-                    onRunExport("Exporting Video") { onProgress ->
-                        VideoEditorEngine.exportEditedVideo(context, spec, onProgress)
-                    }
-                },
-                enabled = !isRunning,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("video_editor_export_btn"),
-            ) {
-                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Save", fontWeight = FontWeight.Bold)
-            }
-        }
-
-        // Live preview area
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(0.42f)
-                .background(Color.Black),
-            contentAlignment = Alignment.Center,
-        ) {
-            AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        useController = false
-                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                        player = previewPlayer
-                        layoutParams = FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                        )
-                    }
-                },
-                update = { view -> view.player = previewPlayer },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = if (flipH) -1f else 1f
-                        scaleY = if (flipV) -1f else 1f
-                        rotationZ = rotationDeg.toFloat()
-                    },
-            )
-
-            // Subtle visual brightness preview cue (full color grading is baked via Media3 Effects on export)
-            if (kotlin.math.abs(colorFilterBrightnessOverlay) > 0.02f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            if (colorFilterBrightnessOverlay > 0f) Color.White.copy(alpha = colorFilterBrightnessOverlay * 0.35f)
-                            else Color.Black.copy(alpha = -colorFilterBrightnessOverlay * 0.65f),
-                        ),
-                )
-            }
-
-            // Crop preview frame overlay when a crop is active
-            if (cropAspect != CropAspect.FREE || freeLeft > 0f || freeRight > 0f || freeTop > 0f || freeBottom > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(
-                            start = (freeLeft * 120).dp,
-                            end = (freeRight * 120).dp,
-                            top = (freeTop * 80).dp,
-                            bottom = (freeBottom * 80).dp,
-                        )
-                        .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp)),
-                )
-                if (cropAspect != CropAspect.FREE) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.65f),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(10.dp),
-                    ) {
-                        Text(
-                            text = "Crop ${cropAspect.label}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-            }
-
-            // Center Play/Pause overlay button
-            Surface(
-                shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.55f),
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(56.dp)
-                    .clickable {
-                        val p = previewPlayer ?: return@clickable
-                        if (p.isPlaying) {
-                            p.pause()
-                        } else {
-                            if (p.currentPosition >= trimEndMs - 100L || p.currentPosition < trimStartMs) {
-                                p.seekTo(trimStartMs)
-                            }
-                            p.play()
-                        }
-                    }
-                    .testTag("video_editor_play_btn"),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = Color.White,
-                        modifier = Modifier.size(32.dp),
-                    )
-                }
-            }
-
-            // Live timestamp badge
-            Surface(
-                color = Color.Black.copy(alpha = 0.65f),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(10.dp),
-            ) {
-                Text(
-                    text = "${formatDuration(currentPosMs)} / ${formatDuration(durationMs)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-            }
-        }
-
-        // Cached thumbnail timeline with trim handles
-        VideoTrimTimeline(
-            frames = frames,
-            durationMs = durationMs,
-            trimStartMs = trimStartMs,
-            trimEndMs = trimEndMs,
-            currentPosMs = currentPosMs,
-            onTrimStartChange = { newStart ->
-                trimStartMs = newStart.coerceIn(0L, (trimEndMs - 300L).coerceAtLeast(0L))
-                previewPlayer?.seekTo(trimStartMs)
-                currentPosMs = trimStartMs
-            },
-            onTrimEndChange = { newEnd ->
-                trimEndMs = newEnd.coerceIn((trimStartMs + 300L).coerceAtMost(durationMs), durationMs)
-            },
-            onSeek = { pos ->
-                currentPosMs = pos.coerceIn(0L, durationMs)
-                previewPlayer?.seekTo(currentPosMs)
-            },
+    // Load cached thumbnail strip asynchronously
+    LaunchedEffect(primaryUri, timeline.sourceDurationMs) {
+        val loaded = VideoEditorEngine.loadVideoPreviewFrames(
+            context = context,
+            uri = primaryUri,
+            durationMs = timeline.sourceDurationMs.coerceAtLeast(1000L),
+            count = 10,
         )
+        if (loaded.isNotEmpty()) frames = loaded
+    }
 
-        // Category tabs
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            VideoEditorTab.entries.forEach { tab ->
-                FilterChip(
-                    selected = activeTab == tab,
-                    onClick = { activeTab = tab },
-                    label = { Text(tab.label, fontWeight = FontWeight.Bold) },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("video_editor_tab_${tab.name.lowercase()}"),
-                )
+    // Drive smooth playhead & automatic segment jumping across Cut Middle gaps
+    LaunchedEffect(isPlaying, timeline) {
+        if (!isPlaying) return@LaunchedEffect
+        var lastTick = System.currentTimeMillis()
+        while (isPlaying) {
+            delay(40L)
+            val now = System.currentTimeMillis()
+            val dt = (now - lastTick).coerceIn(0L, 120L)
+            lastTick = now
+
+            val safeSpeed = if (timeline.speed.isFinite()) timeline.speed.coerceIn(0.5f, 2.0f) else 1f
+            val nextPlayhead = playheadMs + (dt * safeSpeed).toLong()
+            val total = timeline.rawDurationMs
+            if (nextPlayhead >= total) {
+                previewPlayer.pause()
+                playheadMs = 0L
+                seekToTimelineMs(0L)
+                break
+            }
+            playheadMs = nextPlayhead
+            val pt = VideoTimelineOps.mapTimelineMsToSource(timeline, nextPlayhead) ?: continue
+            if (pt.segmentIndex != currentSegmentIdx) {
+                currentSegmentIdx = pt.segmentIndex
+                previewPlayer.seekTo(pt.sourcePosMs)
             }
         }
+    }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    BackHandler {
+        previewPlayer.pause()
+        if (exportState is EditorExportState.Running) {
+            onCancelExport()
+        }
+        onBack()
+    }
 
-        // Control panel for active tab
+    // Tool availability rules (zero silent buttons: disabled reason is ALWAYS shown)
+    val totalRawMs = timeline.rawDurationMs
+    val selDurationMs = (selEndMs - selStartMs).coerceAtLeast(0L)
+    val hasValidSelection = selDurationMs >= 300L
+    val isWholeSelected = selStartMs <= 100L && selEndMs >= totalRawMs - 100L
+    val canSplitHere = playheadMs >= 500L && totalRawMs - playheadMs >= 500L
+    val canSetStartHere = playheadMs < selEndMs - 300L && playheadMs >= 0L
+    val canSetEndHere = playheadMs > selStartMs + 300L && playheadMs <= totalRawMs
+    val isExportRunning = exportState is EditorExportState.Running
+
+    fun toolDisabledReason(tool: VideoToolItem): String? = when (tool) {
+        VideoToolItem.TRIM -> when {
+            !hasValidSelection -> "Trim: کم از کم 0.3 سیکنڈ منتخب کریں۔"
+            isWholeSelected -> "Trim: پوری ویڈیو پہلے سے منتخب ہے؛ ہینڈلز اندر کھینچیں۔"
+            else -> null
+        }
+        VideoToolItem.CUT_MIDDLE -> when {
+            !hasValidSelection -> "Cut Middle: کم از کم 0.3 سیکنڈ کا حصہ منتخب کریں۔"
+            isWholeSelected -> "Cut Middle: پوری ویڈیو نہیں کاٹ سکتے؛ درمیانی حصہ منتخب کریں۔"
+            else -> null
+        }
+        VideoToolItem.SPLIT -> if (!canSplitHere) {
+            "Split at Playhead: پلے ہیڈ کو شروع اور آخر سے کم از کم 0.5 سیکنڈ دور رکھیں۔"
+        } else null
+        VideoToolItem.SET_START -> if (!canSetStartHere) {
+            "Set Start: پلے ہیڈ آخر کی حد (${formatDuration(selEndMs)}) سے کم از کم 0.3 سیکنڈ پہلے رکھیں۔"
+        } else null
+        VideoToolItem.SET_END -> if (!canSetEndHere) {
+            "Set End: پلے ہیڈ شروع کی حد (${formatDuration(selStartMs)}) سے کم از کم 0.3 سیکنڈ بعد رکھیں۔"
+        } else null
+        VideoToolItem.ROTATE,
+        VideoToolItem.MIRROR,
+        VideoToolItem.CROP,
+        VideoToolItem.SPEED,
+        VideoToolItem.COLOR,
+        VideoToolItem.MUTE,
+        VideoToolItem.COMPRESS,
+        -> if (totalRawMs < 200L) "ویڈیو کا دورانیہ بہت چھوٹا ہے۔" else null
+        VideoToolItem.EXTRACT_AUDIO -> if (isExportRunning) "ایک کام پہلے سے جاری ہے؛ مکمل ہونے کا انتظار کریں۔" else null
+        VideoToolItem.GIF -> when {
+            isExportRunning -> "ایک کام پہلے سے جاری ہے؛ مکمل ہونے کا انتظار کریں۔"
+            selDurationMs < 500L -> "GIF: کم از کم 0.5 سیکنڈ کا حصہ منتخب کریں۔"
+            else -> null
+        }
+        VideoToolItem.FRAME_CAPTURE -> if (isExportRunning) "ایک کام پہلے سے جاری ہے؛ مکمل ہونے کا انتظار کریں۔" else null
+    }
+
+    fun handleToolClick(tool: VideoToolItem) {
+        val reason = toolDisabledReason(tool)
+        if (reason != null) {
+            selectedToolInfo = reason
+            resultMessage = reason
+            resultIsError = true
+            return
+        }
+        selectedToolInfo = tool.description
+        resultIsError = false
+
+        when (tool) {
+            VideoToolItem.TRIM -> {
+                val before = formatDuration(timeline.effectiveDurationMs)
+                val updated = VideoTimelineOps.trimToSelection(timeline, selStartMs, selEndMs) ?: return
+                pushUndo()
+                previewPlayer.pause()
+                timeline = updated
+                selStartMs = 0L
+                selEndMs = updated.rawDurationMs
+                playheadMs = 0L
+                seekToTimelineMs(0L)
+                val after = formatDuration(updated.effectiveDurationMs)
+                resultMessage = "ویڈیو $before سے $after ہو گئی"
+                activePanel = null
+            }
+            VideoToolItem.CUT_MIDDLE -> {
+                val before = formatDuration(timeline.effectiveDurationMs)
+                val oldS = selStartMs
+                val oldE = selEndMs
+                val updated = VideoTimelineOps.cutMiddle(timeline, oldS, oldE) ?: return
+                pushUndo()
+                previewPlayer.pause()
+                timeline = updated
+                selStartMs = 0L
+                selEndMs = updated.rawDurationMs
+                playheadMs = oldS.coerceIn(0L, updated.rawDurationMs)
+                seekToTimelineMs(playheadMs)
+                val after = formatDuration(updated.effectiveDurationMs)
+                resultMessage = "درمیانی حصہ (${formatDuration(oldS)}–${formatDuration(oldE)}) ہٹا دیا گیا — ویڈیو $before سے $after ہو گئی"
+                activePanel = null
+            }
+            VideoToolItem.SPLIT -> {
+                pushUndo()
+                val alreadyHere = timeline.splitTimelineMs?.let { abs(it - playheadMs) < 200L } == true
+                if (alreadyHere) {
+                    timeline = timeline.copy(splitTimelineMs = null)
+                    resultMessage = "Split نشان ہٹا دیا گیا"
+                } else {
+                    timeline = timeline.copy(splitTimelineMs = playheadMs)
+                    resultMessage = "Split نشان ${formatDuration(playheadMs)} پر لگا — Save پر 2 الگ ویڈیوز بنیں گی"
+                }
+                activePanel = null
+            }
+            VideoToolItem.SET_START -> {
+                pushUndo()
+                selStartMs = playheadMs.coerceIn(0L, (selEndMs - 300L).coerceAtLeast(0L))
+                resultMessage = "شروع کی حد ${formatDuration(selStartMs)} مقرر کی گئی"
+                activePanel = null
+            }
+            VideoToolItem.SET_END -> {
+                pushUndo()
+                selEndMs = playheadMs.coerceIn((selStartMs + 300L).coerceAtMost(totalRawMs), totalRawMs)
+                resultMessage = "آخر کی حد ${formatDuration(selEndMs)} مقرر کی گئی"
+                activePanel = null
+            }
+            VideoToolItem.ROTATE -> {
+                activePanel = if (activePanel == VideoToolItem.ROTATE) null else VideoToolItem.ROTATE
+            }
+            VideoToolItem.MIRROR -> {
+                activePanel = if (activePanel == VideoToolItem.MIRROR) null else VideoToolItem.MIRROR
+            }
+            VideoToolItem.CROP -> {
+                activePanel = if (activePanel == VideoToolItem.CROP) null else VideoToolItem.CROP
+            }
+            VideoToolItem.SPEED -> {
+                activePanel = if (activePanel == VideoToolItem.SPEED) null else VideoToolItem.SPEED
+            }
+            VideoToolItem.COLOR -> {
+                activePanel = if (activePanel == VideoToolItem.COLOR) null else VideoToolItem.COLOR
+            }
+            VideoToolItem.MUTE -> {
+                pushUndo()
+                val nextMute = !timeline.mute
+                timeline = timeline.copy(mute = nextMute)
+                resultMessage = if (nextMute) "ویڈیو کی آواز بند (Mute) کر دی گئی" else "ویڈیو کی آواز بحال کر دی گئی"
+                activePanel = null
+            }
+            VideoToolItem.EXTRACT_AUDIO -> {
+                previewPlayer.pause()
+                resultMessage = "اصل ویڈیو کی آڈیو M4A میں نکالی جا رہی ہے..."
+                onRunExport("آڈیو نکالا جا رہا ہے") { onProgress ->
+                    VideoEditorEngine.extractAudio(context, primaryUri, baseTitle, onProgress)
+                }
+                activePanel = null
+            }
+            VideoToolItem.COMPRESS -> {
+                activePanel = if (activePanel == VideoToolItem.COMPRESS) null else VideoToolItem.COMPRESS
+            }
+            VideoToolItem.GIF -> {
+                previewPlayer.pause()
+                val startSrc = VideoTimelineOps.mapTimelineMsToSource(timeline, selStartMs)?.sourcePosMs ?: selStartMs
+                val gifDur = selDurationMs.coerceIn(500L, 6000L)
+                resultMessage = if (selDurationMs > 6000L) {
+                    "GIF حد 6 سیکنڈ ہے؛ انتخاب کے پہلے 6 سیکنڈ کی GIF بن رہی ہے..."
+                } else {
+                    "منتخب حصے (${formatDuration(gifDur)}) کی GIF بن رہی ہے..."
+                }
+                onRunExport("GIF بن رہی ہے") { onProgress ->
+                    VideoEditorEngine.exportVideoToGif(context, primaryUri, baseTitle, startSrc, gifDur, fps = 6, onProgress)
+                }
+                activePanel = null
+            }
+            VideoToolItem.FRAME_CAPTURE -> {
+                previewPlayer.pause()
+                val srcPos = VideoTimelineOps.mapTimelineMsToSource(timeline, playheadMs)?.sourcePosMs ?: playheadMs
+                resultMessage = "${formatDuration(playheadMs)} کی تصویر محفوظ کی جا رہی ہے..."
+                onRunExport("تصویر محفوظ ہو رہی ہے") { onProgress ->
+                    VideoEditorEngine.captureFramePng(context, primaryUri, baseTitle, srcPos, onProgress)
+                }
+                activePanel = null
+            }
+        }
+    }
+
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        color = colorScheme.background,
+    ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(0.58f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            when (activeTab) {
-                VideoEditorTab.TRIM -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            "Start: ${formatDuration(trimStartMs)}",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                        Text(
-                            "Selected: ${formatDuration((trimEndMs - trimStartMs).coerceAtLeast(0L))}",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            "End: ${formatDuration(trimEndMs)}",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                trimStartMs = currentPosMs.coerceAtMost((trimEndMs - 300L).coerceAtLeast(0L))
-                            },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        ) {
-                            Text("Set Start Here", fontWeight = FontWeight.Bold)
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                trimEndMs = currentPosMs.coerceAtLeast((trimStartMs + 300L).coerceAtMost(durationMs))
-                            },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        ) {
-                            Text("Set End Here", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                onRunExport("Splitting Video") { onProgress ->
-                                    VideoEditorEngine.splitAtPosition(
-                                        context = context,
-                                        sourceUri = primaryUri,
-                                        baseTitle = primary.title,
-                                        durationMs = durationMs,
-                                        splitMs = currentPosMs.coerceIn(500L, (durationMs - 500L).coerceAtLeast(500L)),
-                                        onProgress = onProgress,
-                                    )
-                                }
-                            },
-                            enabled = !isRunning && durationMs > 1500L,
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        ) {
-                            Icon(Icons.Rounded.CallSplit, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Split at Playhead", fontWeight = FontWeight.Bold)
-                        }
-                        TextButton(
-                            onClick = {
-                                trimStartMs = 0L
-                                trimEndMs = durationMs
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text("Reset", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
-                VideoEditorTab.TRANSFORM -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        FilterChip(
-                            selected = flipH,
-                            onClick = { flipH = !flipH },
-                            label = { Text("Mirror H", fontWeight = FontWeight.Bold) },
-                            leadingIcon = { Icon(Icons.Rounded.Flip, null, Modifier.size(18.dp)) },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        )
-                        FilterChip(
-                            selected = flipV,
-                            onClick = { flipV = !flipV },
-                            label = { Text("Flip V", fontWeight = FontWeight.Bold) },
-                            leadingIcon = { Icon(Icons.Rounded.Flip, null, Modifier.size(18.dp).graphicsLayer { rotationZ = 90f }) },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        )
-                    }
-                    Text(
-                        "Rotation: $rotationDeg°",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        listOf(0, 90, 180, 270).forEach { deg ->
-                            FilterChip(
-                                selected = rotationDeg == deg,
-                                onClick = { rotationDeg = deg },
-                                label = { Text("$deg°", fontWeight = FontWeight.Bold) },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                            )
-                        }
-                    }
-                    Text(
-                        "Speed: ${"%.2f".format(speed)}×",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Slider(
-                        value = speed,
-                        onValueChange = { speed = (it * 4f).safeRoundToInt(4) / 4f },
-                        valueRange = 0.25f..4.0f,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        listOf(0.25f, 0.5f, 1f, 1.5f, 2f, 3f, 4f).forEach { preset ->
-                            FilterChip(
-                                selected = kotlin.math.abs(speed - preset) < 0.05f,
-                                onClick = { speed = preset },
-                                label = { Text("${preset}×", fontWeight = FontWeight.Bold) },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            )
-                        }
-                    }
-                }
-
-                VideoEditorTab.CROP -> {
-                    Text(
-                        "Aspect Ratio",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        CropAspect.entries.forEach { aspect ->
-                            FilterChip(
-                                selected = cropAspect == aspect,
-                                onClick = {
-                                    cropAspect = aspect
-                                    if (aspect != CropAspect.FREE) {
-                                        freeLeft = 0f; freeRight = 0f; freeTop = 0f; freeBottom = 0f
-                                    }
-                                },
-                                label = { Text(aspect.label, fontWeight = FontWeight.Bold) },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            )
-                        }
-                    }
-                    if (cropAspect == CropAspect.FREE) {
-                        EditorSliderRow("Left Trim", "${(freeLeft * 100).safeRoundToInt(0)}%", freeLeft, 0f..0.40f) { freeLeft = it }
-                        EditorSliderRow("Right Trim", "${(freeRight * 100).safeRoundToInt(0)}%", freeRight, 0f..0.40f) { freeRight = it }
-                        EditorSliderRow("Top Trim", "${(freeTop * 100).safeRoundToInt(0)}%", freeTop, 0f..0.40f) { freeTop = it }
-                        EditorSliderRow("Bottom Trim", "${(freeBottom * 100).safeRoundToInt(0)}%", freeBottom, 0f..0.40f) { freeBottom = it }
-                    }
-                }
-
-                VideoEditorTab.AUDIO -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = if (muteAudio) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "Mute Audio Track",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )
-                        }
-                        Switch(checked = muteAudio, onCheckedChange = { muteAudio = it })
-                    }
-                    if (!muteAudio) {
-                        EditorSliderRow("Volume Gain", "$volumePercent%", volumePercent.toFloat(), 0f..300f) {
-                            volumePercent = it.safeRoundToInt(100)
-                        }
-                        EditorSliderRow("Fade In", "${fadeInMs / 1000f}s", fadeInMs.toFloat(), 0f..5000f) {
-                            fadeInMs = it.safeRoundToLong(0L)
-                        }
-                        EditorSliderRow("Fade Out", "${fadeOutMs / 1000f}s", fadeOutMs.toFloat(), 0f..5000f) {
-                            fadeOutMs = it.safeRoundToLong(0L)
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            onRunExport("Extracting Audio") { onProgress ->
-                                VideoEditorEngine.extractAudio(context, primaryUri, primary.title, onProgress)
-                            }
-                        },
-                        enabled = !isRunning,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Icon(Icons.Rounded.Audiotrack, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Extract Audio (M4A / AAC)", fontWeight = FontWeight.Bold)
-                    }
-                    Text(
-                        text = "Note: Android's native encoder exports AAC (.m4a) losslessly without extra codec licensing. MP3 encoding is not included natively.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                VideoEditorTab.COLOR -> {
-                    EditorSliderRow("Brightness", "${(brightness * 100).safeRoundToInt(0)}%", brightness, -0.5f..0.5f) { brightness = it }
-                    EditorSliderRow("Contrast", "${(contrast * 100).safeRoundToInt(0)}%", contrast, -0.5f..0.5f) { contrast = it }
-                    EditorSliderRow("Saturation", "${(saturation * 100).safeRoundToInt(0)}%", saturation, -1.0f..1.0f) { saturation = it }
-                    TextButton(
-                        onClick = { brightness = 0f; contrast = 0f; saturation = 0f },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text("Reset Color Adjustments", fontWeight = FontWeight.Bold)
-                    }
-                    Text(
-                        text = "Contrast and saturation are baked into the exported file using Media3 GPU shaders.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                VideoEditorTab.EXPORT -> {
-                    Text(
-                        "Merge Additional Clips (${extraClips.size + 1} total)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    extraClips.forEachIndexed { idx, clip ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    "${idx + 2}. ${clip.title}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                IconButton(
-                                    onClick = { extraClips = extraClips.filterIndexed { i, _ -> i != idx } },
-                                ) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "Remove clip", tint = MaterialTheme.colorScheme.error)
-                                }
-                            }
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = { showAddClipPicker = true },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Add Another Clip to Merge", fontWeight = FontWeight.Bold)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Text(
-                        "Compression / Output Quality",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        FilterChip(
-                            selected = compressPreset == null,
-                            onClick = { compressPreset = null },
-                            label = { Text("Original", fontWeight = FontWeight.Bold) },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        )
-                        CompressPreset.entries.forEach { preset ->
-                            FilterChip(
-                                selected = compressPreset == preset,
-                                onClick = { compressPreset = preset },
-                                label = { Text(preset.label, fontWeight = FontWeight.Bold) },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            )
-                        }
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    OutlinedButton(
-                        onClick = {
-                            onRunExport("Creating GIF") { onProgress ->
-                                VideoEditorEngine.exportVideoToGif(
-                                    context = context,
-                                    sourceUri = primaryUri,
-                                    baseTitle = primary.title,
-                                    startMs = currentPosMs.coerceAtLeast(0L),
-                                    durationMs = (trimEndMs - trimStartMs).coerceIn(1500L, 4000L),
-                                    fps = 6,
-                                    onProgress = onProgress,
-                                )
-                            }
-                        },
-                        enabled = !isRunning,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Icon(Icons.Rounded.Gif, null, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Export Clip as Animated GIF", fontWeight = FontWeight.Bold)
-                    }
-                    Text(
-                        text = "Outputs are saved to Movies/VeloPlay (or Pictures/VeloPlay for GIF). Original files are never overwritten.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-
-        // Export Progress / Result Banner
-        ExportStatusFooter(
-            exportState = exportState,
-            onCancel = onCancelExport,
-            onPlayOutput = onPlayOutput,
-            onDismiss = onResetExportState,
-        )
-    }
-
-    if (showAddClipPicker) {
-        val candidates = allLibraryVideos.filter { it.uri != primary.uri && extraClips.none { ex -> ex.uri == it.uri } }
-        AlertDialog(
-            onDismissRequest = { showAddClipPicker = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface,
-            title = { Text("Add Video Clip", fontWeight = FontWeight.Bold) },
-            text = {
-                if (candidates.isEmpty()) {
-                    Text("No other videos available to merge.")
-                } else {
-                    LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
-                        items(candidates, key = { it.uri }) { candidate ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .clickable {
-                                        extraClips = extraClips + candidate
-                                        showAddClipPicker = false
-                                    }
-                                    .padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = candidate.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    text = formatDuration(candidate.durationMs),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showAddClipPicker = false }) { Text("Close", fontWeight = FontWeight.Bold) }
-            },
-        )
-    }
-}
-
-@Composable
-private fun VideoTrimTimeline(
-    frames: List<Bitmap>,
-    durationMs: Long,
-    trimStartMs: Long,
-    trimEndMs: Long,
-    currentPosMs: Long,
-    onTrimStartChange: (Long) -> Unit,
-    onTrimEndChange: (Long) -> Unit,
-    onSeek: (Long) -> Unit,
-) {
-    val safeDur = durationMs.coerceAtLeast(1000L)
-    val startFrac = com.example.ui.util.safeFraction(trimStartMs.coerceIn(0L, safeDur), safeDur)
-    val endFrac = com.example.ui.util.safeFraction(trimEndMs.coerceIn(0L, safeDur), safeDur).coerceIn(startFrac, 1f)
-    val playFrac = com.example.ui.util.safeFraction(currentPosMs.coerceIn(0L, safeDur), safeDur)
-    val density = LocalDensity.current
-
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .height(58.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-    ) {
-        val totalPx = with(density) { maxWidth.toPx() }.takeIf { it.isFinite() }?.coerceAtLeast(1f) ?: 1f
-        val handleW = 14.dp
-        val handleWPx = with(density) { handleW.toPx() }.takeIf { it.isFinite() }?.coerceAtLeast(1f) ?: 14f
-        val halfHandlePx = handleWPx * 0.5f
-        val maxOffsetPx = (totalPx - handleWPx).coerceAtLeast(0f).safeRoundToInt(0)
-
-        // Cached thumbnail frames row
-        Row(
-            modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(safeDur, totalPx) {
-                    detectHorizontalDragGestures { change, _ ->
-                        change.consume()
-                        val frac = com.example.ui.util.safeFraction(change.position.x, totalPx)
-                        onSeek((frac.toDouble() * safeDur.toDouble()).toLong().coerceIn(0L, safeDur))
-                    }
-                },
+                .statusBarsPadding()
+                .displayCutoutPadding(),
         ) {
-            if (frames.isEmpty()) {
+            // 1. TOP BAR: Back, File name, Undo, Redo, Save
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                IconButton(
+                    onClick = {
+                        previewPlayer.pause()
+                        onBack()
+                    },
+                    modifier = Modifier.testTag("video_editor_back_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "واپس",
+                    )
+                }
+
+                Text(
+                    text = primary.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp),
+                )
+
+                IconButton(
+                    onClick = {
+                        if (undoStack.isNotEmpty()) {
+                            redoStack.add(snapshot())
+                            val prev = undoStack.removeAt(undoStack.lastIndex)
+                            previewPlayer.pause()
+                            applySnapshot(prev)
+                            resultMessage = "پچھلی تبدیلی واپس کی گئی (Undo)"
+                            resultIsError = false
+                        }
+                    },
+                    enabled = undoStack.isNotEmpty(),
+                    modifier = Modifier.testTag("video_editor_undo_button"),
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo")
+                }
+
+                IconButton(
+                    onClick = {
+                        if (redoStack.isNotEmpty()) {
+                            undoStack.add(snapshot())
+                            val next = redoStack.removeAt(redoStack.lastIndex)
+                            previewPlayer.pause()
+                            applySnapshot(next)
+                            resultMessage = "تبدیلی دوبارہ لاگو کی گئی (Redo)"
+                            resultIsError = false
+                        }
+                    },
+                    enabled = redoStack.isNotEmpty(),
+                    modifier = Modifier.testTag("video_editor_redo_button"),
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo")
+                }
+
+                Button(
+                    onClick = {
+                        previewPlayer.pause()
+                        showSaveDialog = true
+                    },
+                    enabled = totalRawMs >= 200L && !isExportRunning,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .padding(start = 2.dp, end = 4.dp)
+                        .testTag("video_editor_save_button"),
+                ) {
+                    Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Save", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                }
+            }
+
+            HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            // 2. PREVIEW (Video with live Rotate, Mirror, Crop, Color grading)
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(colorScheme.scrim),
+                contentAlignment = Alignment.Center,
+            ) {
+                val baseW = timeline.sourceWidth.takeIf { it > 0 }?.toFloat() ?: 16f
+                val baseH = timeline.sourceHeight.takeIf { it > 0 }?.toFloat() ?: 9f
+                val baseRatio = (baseW / baseH).coerceIn(0.35f, 3.0f)
+
+                val containerRatio = (maxWidth.value / maxHeight.value.coerceAtLeast(1f)).coerceAtLeast(0.1f)
+                val baseFitW = if (baseRatio > containerRatio) maxWidth else maxHeight * baseRatio
+                val baseFitH = if (baseRatio > containerRatio) maxWidth / baseRatio else maxHeight
+
+                val effRot = timeline.normalizedRotation
+                val rotScale = if (effRot == 90 || effRot == 270) {
+                    val scaleX = maxWidth.value / baseFitH.value.coerceAtLeast(1f)
+                    val scaleY = maxHeight.value / baseFitW.value.coerceAtLeast(1f)
+                    minOf(scaleX, scaleY).coerceIn(0.35f, 1.8f)
+                } else 1f
+
                 Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(baseFitW, baseFitH)
+                        .graphicsLayer {
+                            scaleX = (if (timeline.flipHorizontal) -1f else 1f) * rotScale
+                            scaleY = (if (timeline.flipVertical) -1f else 1f) * rotScale
+                            rotationZ = effRot.toFloat()
+                        },
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            TextureView(ctx).apply {
+                                layoutParams = FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                )
+                                previewPlayer.setVideoTextureView(this)
+                            }
+                        },
+                        update = { tv ->
+                            previewPlayer.setVideoTextureView(tv)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                if (timeline.hasColorEdits) {
+                                    val cm = ColorMatrix().apply {
+                                        setSaturation((1f + timeline.saturation).coerceIn(0f, 2f))
+                                    }
+                                    val c = (1f + timeline.contrast).coerceIn(0.4f, 1.8f)
+                                    val t = (timeline.brightness * 180f) + (128f * (1f - c))
+                                    val bc = ColorMatrix(
+                                        floatArrayOf(
+                                            c, 0f, 0f, 0f, t,
+                                            0f, c, 0f, 0f, t,
+                                            0f, 0f, c, 0f, t,
+                                            0f, 0f, 0f, 1f, 0f,
+                                        ),
+                                    )
+                                    cm.postConcat(bc)
+                                    tv.setRenderEffect(
+                                        RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(cm)),
+                                    )
+                                } else {
+                                    tv.setRenderEffect(null)
+                                }
+                            }
+                        },
+                        onRelease = { tv ->
+                            runCatching { previewPlayer.clearVideoTextureView(tv) }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+
+                    // Fallback tint on API < 31 where RenderEffect is unavailable
+                    if (!supportsLiveColorEffect && abs(timeline.brightness) > 0.02f) {
+                        val tintColor = if (timeline.brightness > 0f) {
+                            colorScheme.onPrimary.copy(alpha = (timeline.brightness * 0.45f).coerceIn(0f, 0.35f))
+                        } else {
+                            colorScheme.scrim.copy(alpha = (-timeline.brightness * 0.9f).coerceIn(0f, 0.55f))
+                        }
+                        Box(Modifier.fillMaxSize().background(tintColor))
+                    }
+
+                    // Live Crop preview overlay with dimmed outside mask
+                    if (timeline.cropAspect != CropAspect.FREE || timeline.hasFreeCrop) {
+                        val leftFrac: Float
+                        val rightFrac: Float
+                        val topFrac: Float
+                        val bottomFrac: Float
+                        if (timeline.cropAspect != CropAspect.FREE && timeline.cropAspect.ratio > 0f) {
+                            val tgt = if (effRot == 90 || effRot == 270) {
+                                1f / timeline.cropAspect.ratio
+                            } else {
+                                timeline.cropAspect.ratio
+                            }
+                            if (baseRatio > tgt) {
+                                val keep = (tgt / baseRatio).coerceIn(0.2f, 1f)
+                                val inset = (1f - keep) * 0.5f
+                                leftFrac = inset; rightFrac = inset; topFrac = 0f; bottomFrac = 0f
+                            } else {
+                                val keep = (baseRatio / tgt).coerceIn(0.2f, 1f)
+                                val inset = (1f - keep) * 0.5f
+                                leftFrac = 0f; rightFrac = 0f; topFrac = inset; bottomFrac = inset
+                            }
+                        } else {
+                            leftFrac = timeline.freeCropLeft.coerceIn(0f, 0.40f)
+                            rightFrac = timeline.freeCropRight.coerceIn(0f, 0.40f)
+                            topFrac = timeline.freeCropTop.coerceIn(0f, 0.40f)
+                            bottomFrac = timeline.freeCropBottom.coerceIn(0f, 0.40f)
+                        }
+                        val padStart = baseFitW * leftFrac
+                        val padEnd = baseFitW * rightFrac
+                        val padTop = baseFitH * topFrac
+                        val padBottom = baseFitH * bottomFrac
+                        val maskColor = colorScheme.scrim.copy(alpha = 0.62f)
+
+                        if (padStart.value > 0.5f) {
+                            Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(padStart).background(maskColor))
+                        }
+                        if (padEnd.value > 0.5f) {
+                            Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(padEnd).background(maskColor))
+                        }
+                        if (padTop.value > 0.5f) {
+                            Box(Modifier.align(Alignment.TopCenter).padding(start = padStart, end = padEnd).fillMaxWidth().height(padTop).background(maskColor))
+                        }
+                        if (padBottom.value > 0.5f) {
+                            Box(Modifier.align(Alignment.BottomCenter).padding(start = padStart, end = padEnd).fillMaxWidth().height(padBottom).background(maskColor))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(start = padStart, end = padEnd, top = padTop, bottom = padBottom)
+                                .border(2.dp, colorScheme.primary, RoundedCornerShape(2.dp)),
+                        )
+                    }
+                }
+            }
+
+            // Play/Pause + Time (Current / Total) + Reset
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FilledIconButton(
+                    onClick = {
+                        if (isPlaying) {
+                            previewPlayer.pause()
+                        } else {
+                            if (playheadMs >= timeline.rawDurationMs - 100L) {
+                                seekToTimelineMs(0L)
+                            } else {
+                                seekToTimelineMs(playheadMs)
+                            }
+                            syncPlayerParams()
+                            previewPlayer.play()
+                        }
+                    },
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = colorScheme.primary,
+                        contentColor = colorScheme.onPrimary,
+                    ),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("video_editor_play_pause_button"),
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "روکیں" else "چلائیں",
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+
+                val safeSpeed = if (timeline.speed.isFinite()) timeline.speed.coerceIn(0.5f, 2.0f) else 1f
+                val shownNow = (playheadMs / safeSpeed).toLong()
+                Text(
+                    text = "${formatDuration(shownNow)} / ${formatDuration(timeline.effectiveDurationMs)}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colorScheme.onBackground,
+                    modifier = Modifier.weight(1f),
+                )
+
+                if (timeline.hasEdits) {
+                    TextButton(
+                        onClick = {
+                            pushUndo()
+                            previewPlayer.pause()
+                            val reset = VideoTimelineState.initial(
+                                sourceDurationMs = timeline.sourceDurationMs,
+                                sourceWidth = timeline.sourceWidth,
+                                sourceHeight = timeline.sourceHeight,
+                            )
+                            timeline = reset
+                            selStartMs = 0L
+                            selEndMs = reset.rawDurationMs
+                            playheadMs = 0L
+                            seekToTimelineMs(0L)
+                            activePanel = null
+                            resultMessage = "سب تبدیلیاں ہٹا کر پہلی حالت میں لایا گیا (Reset)"
+                            resultIsError = false
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("video_editor_reset_button"),
+                    ) {
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Reset", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            // 3. TIMELINE (Frame strip, dual draggable handles, playhead)
+            VideoTimelineBar(
+                frames = frames,
+                timeline = timeline,
+                selStartMs = selStartMs,
+                selEndMs = selEndMs,
+                playheadMs = playheadMs,
+                onSeekPlayhead = { target -> seekToTimelineMs(target) },
+                onSelectionDragStart = { pendingDragSnapshot = snapshot() },
+                onSelectionChange = { newS, newE ->
+                    selStartMs = newS
+                    selEndMs = newE
+                },
+                onSelectionDragEnd = {
+                    pendingDragSnapshot?.let { prev ->
+                        if (prev.selStartMs != selStartMs || prev.selEndMs != selEndMs) {
+                            pushUndo(prev)
+                        }
+                    }
+                    pendingDragSnapshot = null
+                },
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+
+            Spacer(Modifier.height(6.dp))
+
+            // 4. SELECTION TIME ROW (Always visible: Start, End, Duration)
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = if (durationMs <= 0L) "No video duration" else "Loading timeline frames…",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = "${formatDuration(selStartMs)} سے ${formatDuration(selEndMs)}، دورانیہ ${formatDuration(selDurationMs)}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
-                }
-            } else {
-                frames.forEach { bmp ->
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    )
-                }
-            }
-        }
-
-        // Dimmed outside regions
-        if (startFrac > 0.001f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(startFrac.coerceIn(0f, 1f))
-                    .background(Color.Black.copy(alpha = 0.62f)),
-            )
-        }
-        val rightDim = (1f - endFrac).coerceIn(0f, 1f)
-        if (rightDim > 0.001f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(rightDim)
-                    .align(Alignment.CenterEnd)
-                    .background(Color.Black.copy(alpha = 0.62f)),
-            )
-        }
-
-        // Selected border frame
-        Box(
-            modifier = Modifier
-                .offset {
-                    val x = (startFrac * totalPx).safeRoundToInt(0)
-                    IntOffset(x.coerceIn(0, totalPx.safeRoundToInt(0)), 0)
-                }
-                .fillMaxHeight()
-                .width(maxWidth * (endFrac - startFrac).coerceIn(0.02f, 1f))
-                .border(2.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp)),
-        )
-
-        // Playhead line
-        Box(
-            modifier = Modifier
-                .offset {
-                    val x = (playFrac * totalPx).safeRoundToInt(0)
-                    IntOffset(x.coerceIn(0, (totalPx - 3f).coerceAtLeast(0f).safeRoundToInt(0)), 0)
-                }
-                .fillMaxHeight()
-                .width(2.5.dp)
-                .background(Color.White),
-        )
-
-        // Left trim handle
-        Box(
-            modifier = Modifier
-                .offset {
-                    val x = ((startFrac * totalPx) - halfHandlePx).takeIf { it.isFinite() }?.roundToInt() ?: 0
-                    IntOffset(x.coerceIn(0, maxOffsetPx), 0)
-                }
-                .fillMaxHeight()
-                .width(handleW)
-                .clip(RoundedCornerShape(4.dp))
-                .background(MaterialTheme.colorScheme.primary)
-                .pointerInput(safeDur, totalPx, trimStartMs) {
-                    detectHorizontalDragGestures { change, dragAmount ->
-                        change.consume()
-                        val safeDrag = if (dragAmount.isFinite()) dragAmount else 0f
-                        val deltaMs = ((safeDrag / totalPx) * safeDur).takeIf { it.isFinite() }?.toLong() ?: 0L
-                        onTrimStartChange(trimStartMs + deltaMs)
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.width(2.dp).height(20.dp).background(MaterialTheme.colorScheme.onPrimary, CircleShape))
-        }
-
-        // Right trim handle
-        Box(
-            modifier = Modifier
-                .offset {
-                    val x = ((endFrac * totalPx) - halfHandlePx).takeIf { it.isFinite() }?.roundToInt() ?: maxOffsetPx
-                    IntOffset(x.coerceIn(0, maxOffsetPx), 0)
-                }
-                .fillMaxHeight()
-                .width(handleW)
-                .clip(RoundedCornerShape(4.dp))
-                .background(MaterialTheme.colorScheme.primary)
-                .pointerInput(safeDur, totalPx, trimEndMs) {
-                    detectHorizontalDragGestures { change, dragAmount ->
-                        change.consume()
-                        val safeDrag = if (dragAmount.isFinite()) dragAmount else 0f
-                        val deltaMs = ((safeDrag / totalPx) * safeDur).takeIf { it.isFinite() }?.toLong() ?: 0L
-                        onTrimEndChange(trimEndMs + deltaMs)
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.width(2.dp).height(20.dp).background(MaterialTheme.colorScheme.onPrimary, CircleShape))
-        }
-    }
-}
-
-@Composable
-internal fun EditorSliderRow(
-    label: String,
-    valueLabel: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Text(
-                text = valueLabel,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-        Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onValueChange,
-            valueRange = range,
-        )
-    }
-}
-
-@Composable
-internal fun ExportStatusFooter(
-    exportState: EditorExportState,
-    onCancel: () -> Unit,
-    onPlayOutput: (ExportOutput) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    when (exportState) {
-        EditorExportState.Idle -> Unit
-        is EditorExportState.Running -> {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        val safeProg = exportState.progress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+                    if (timeline.hasEdits) {
                         Text(
-                            text = "${exportState.label}… ${(safeProg * 100f).toInt()}%",
-                            style = MaterialTheme.typography.titleSmall,
+                            text = "اصل ${formatDuration(timeline.sourceDurationMs)}",
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
                         )
-                        Spacer(Modifier.height(4.dp))
-                        LinearProgressIndicator(
-                            progress = { safeProg },
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("Cancel", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                     }
                 }
             }
-        }
-        is EditorExportState.Success -> {
+
+            Spacer(Modifier.height(6.dp))
+
+            // 5. RESULT BAR + TOOL DESCRIPTION / DISABLED REASON
             Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .testTag("video_editor_result_bar"),
+                shape = RoundedCornerShape(12.dp),
+                color = if (resultIsError) {
+                    colorScheme.errorContainer.copy(alpha = 0.80f)
+                } else {
+                    colorScheme.surfaceContainerHigh
+                },
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Saved to ${exportState.output.relativeFolder}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = if (resultIsError) colorScheme.onErrorContainer else colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
                         Text(
-                            exportState.output.displayName,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
+                            text = resultMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (resultIsError) colorScheme.onErrorContainer else colorScheme.onSurface,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    TextButton(onClick = { onPlayOutput(exportState.output) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("Play", fontWeight = FontWeight.Bold)
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss")
+                    selectedToolInfo?.takeIf { it != resultMessage }?.let { info ->
+                        Text(
+                            text = info,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (resultIsError) colorScheme.onErrorContainer.copy(alpha = 0.9f) else colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
-        }
-        is EditorExportState.Cancelled -> {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                shape = RoundedCornerShape(14.dp),
+
+            // Export Status Bar (Running / Success / Error / Cancelled)
+            VideoExportStatusBar(
+                exportState = exportState,
+                onCancel = onCancelExport,
+                onPlayOutput = { out ->
+                    previewPlayer.pause()
+                    onPlayOutput(out)
+                },
+                onDismiss = onResetExportState,
+            )
+
+            // Compact Inline Active Tool Controls
+            AnimatedVisibility(visible = activePanel != null) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.35f)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        when (activePanel) {
+                            VideoToolItem.ROTATE -> {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            pushUndo()
+                                            val next = (timeline.normalizedRotation + 270) % 360
+                                            timeline = timeline.copy(rotationDegrees = next)
+                                            resultMessage = "ویڈیو 90° بائیں گھمائی گئی (موجودہ زاویہ: $next°)"
+                                            resultIsError = false
+                                        },
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.RotateLeft, null, Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("90° بائیں", fontWeight = FontWeight.Bold)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            pushUndo()
+                                            val next = (timeline.normalizedRotation + 90) % 360
+                                            timeline = timeline.copy(rotationDegrees = next)
+                                            resultMessage = "ویڈیو 90° دائیں گھمائی گئی (موجودہ زاویہ: $next°)"
+                                            resultIsError = false
+                                        },
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.RotateRight, null, Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("90° دائیں", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                            VideoToolItem.MIRROR -> {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FilterChip(
+                                        selected = timeline.flipHorizontal,
+                                        onClick = {
+                                            pushUndo()
+                                            val next = !timeline.flipHorizontal
+                                            timeline = timeline.copy(flipHorizontal = next)
+                                            resultMessage = if (next) "افقی آئینہ (Horizontal Mirror) فعال" else "افقی آئینہ بند"
+                                            resultIsError = false
+                                        },
+                                        label = { Text("افقی آئینہ", fontWeight = FontWeight.Bold) },
+                                        leadingIcon = { Icon(Icons.Rounded.Flip, null, Modifier.size(18.dp)) },
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                    )
+                                    FilterChip(
+                                        selected = timeline.flipVertical,
+                                        onClick = {
+                                            pushUndo()
+                                            val next = !timeline.flipVertical
+                                            timeline = timeline.copy(flipVertical = next)
+                                            resultMessage = if (next) "عمودی آئینہ (Vertical Mirror) فعال" else "عمودی آئینہ بند"
+                                            resultIsError = false
+                                        },
+                                        label = { Text("عمودی آئینہ", fontWeight = FontWeight.Bold) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Rounded.Flip,
+                                                null,
+                                                Modifier.size(18.dp).graphicsLayer { rotationZ = 90f },
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                    )
+                                }
+                            }
+                            VideoToolItem.CROP -> {
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    EditorCropPresets.forEach { (aspect, label) ->
+                                        FilterChip(
+                                            selected = timeline.cropAspect == aspect,
+                                            onClick = {
+                                                pushUndo()
+                                                timeline = timeline.copy(cropAspect = aspect)
+                                                resultMessage = "Crop فریم $label منتخب کیا گیا"
+                                                resultIsError = false
+                                            },
+                                            label = { Text(label, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) },
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                        )
+                                    }
+                                }
+                                if (timeline.cropAspect == CropAspect.FREE) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        CompactLabeledSlider(
+                                            label = "بائیں ${(timeline.freeCropLeft * 100).roundToInt()}%",
+                                            value = timeline.freeCropLeft,
+                                            range = 0f..0.40f,
+                                            onValueChange = {
+                                                if (pendingSliderSnapshot == null) pendingSliderSnapshot = snapshot()
+                                                timeline = timeline.copy(freeCropLeft = it)
+                                            },
+                                            onValueChangeFinished = {
+                                                pendingSliderSnapshot?.let { pushUndo(it) }
+                                                pendingSliderSnapshot = null
+                                                resultMessage = "آزاد Crop اپڈیٹ ہو گیا"
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        CompactLabeledSlider(
+                                            label = "دائیں ${(timeline.freeCropRight * 100).roundToInt()}%",
+                                            value = timeline.freeCropRight,
+                                            range = 0f..0.40f,
+                                            onValueChange = {
+                                                if (pendingSliderSnapshot == null) pendingSliderSnapshot = snapshot()
+                                                timeline = timeline.copy(freeCropRight = it)
+                                            },
+                                            onValueChangeFinished = {
+                                                pendingSliderSnapshot?.let { pushUndo(it) }
+                                                pendingSliderSnapshot = null
+                                                resultMessage = "آزاد Crop اپڈیٹ ہو گیا"
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        CompactLabeledSlider(
+                                            label = "اوپر ${(timeline.freeCropTop * 100).roundToInt()}%",
+                                            value = timeline.freeCropTop,
+                                            range = 0f..0.40f,
+                                            onValueChange = {
+                                                if (pendingSliderSnapshot == null) pendingSliderSnapshot = snapshot()
+                                                timeline = timeline.copy(freeCropTop = it)
+                                            },
+                                            onValueChangeFinished = {
+                                                pendingSliderSnapshot?.let { pushUndo(it) }
+                                                pendingSliderSnapshot = null
+                                                resultMessage = "آزاد Crop اپڈیٹ ہو گیا"
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        CompactLabeledSlider(
+                                            label = "نیچے ${(timeline.freeCropBottom * 100).roundToInt()}%",
+                                            value = timeline.freeCropBottom,
+                                            range = 0f..0.40f,
+                                            onValueChange = {
+                                                if (pendingSliderSnapshot == null) pendingSliderSnapshot = snapshot()
+                                                timeline = timeline.copy(freeCropBottom = it)
+                                            },
+                                            onValueChangeFinished = {
+                                                pendingSliderSnapshot?.let { pushUndo(it) }
+                                                pendingSliderSnapshot = null
+                                                resultMessage = "آزاد Crop اپڈیٹ ہو گیا"
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+                            VideoToolItem.SPEED -> {
+                                CompactLabeledSlider(
+                                    label = "رفتار ${String.format("%.2f", timeline.speed)}× • نیا دورانیہ ${formatDuration(timeline.effectiveDurationMs)}",
+                                    value = timeline.speed.coerceIn(0.5f, 2.0f),
+                                    range = 0.5f..2.0f,
+                                    onValueChange = { v ->
+                                        if (pendingSliderSnapshot == null) pendingSliderSnapshot = snapshot()
+                                        val snapped = ((v * 20f).roundToInt() / 20f).coerceIn(0.5f, 2.0f)
+                                        timeline = timeline.copy(speed = snapped)
+                                    },
+                                    onValueChangeFinished = {
+                                        pendingSliderSnapshot?.let { pushUndo(it) }
+                                        pendingSliderSnapshot = null
+                                        resultMessage = "رفتار ${String.format("%.2f", timeline.speed)}× پر سیٹ کی گئی"
+                                        resultIsError = false
+                                    },
+                                )
+                            }
+                            VideoToolItem.COLOR -> {
+                                CompactLabeledSlider(
+                                    label = "Brightness ${(timeline.brightness * 100).roundToInt()}%",
+                                    value = timeline.brightness,
+                                    range = -0.5f..0.5f,
+                                    onValueChange = {
+                                        if (pendingSliderSnapshot == null) pendingSliderSnapshot = snapshot()
+                                        timeline = timeline.copy(brightness = it)
+                                    },
+                                    onValueChangeFinished = {
+                                        pendingSliderSnapshot?.let { pushUndo(it) }
+                                        pendingSliderSnapshot = null
+                                        resultMessage = "رنگ کی ترتیبات اپڈیٹ ہو گئیں"
+                                    },
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    CompactLabeledSlider(
+                                        label = "Contrast ${(timeline.contrast * 100).roundToInt()}%",
+                                        value = timeline.contrast,
+                                        range = -0.5f..0.5f,
+                                        onValueChange = {
+                                            if (pendingSliderSnapshot == null) pendingSliderSnapshot = snapshot()
+                                            timeline = timeline.copy(contrast = it)
+                                        },
+                                        onValueChangeFinished = {
+                                            pendingSliderSnapshot?.let { pushUndo(it) }
+                                            pendingSliderSnapshot = null
+                                            resultMessage = "رنگ کی ترتیبات اپڈیٹ ہو گئیں"
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    CompactLabeledSlider(
+                                        label = "Saturation ${(timeline.saturation * 100).roundToInt()}%",
+                                        value = timeline.saturation,
+                                        range = -1.0f..1.0f,
+                                        onValueChange = {
+                                            if (pendingSliderSnapshot == null) pendingSliderSnapshot = snapshot()
+                                            timeline = timeline.copy(saturation = it)
+                                        },
+                                        onValueChangeFinished = {
+                                            pendingSliderSnapshot?.let { pushUndo(it) }
+                                            pendingSliderSnapshot = null
+                                            resultMessage = "رنگ کی ترتیبات اپڈیٹ ہو گئیں"
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                if (!supportsLiveColorEffect) {
+                                    Text(
+                                        text = "اس اینڈرائیڈ ورژن پر Contrast/Saturation کا لائیو اثر محدود ہے؛ مکمل رنگ تبدیلی Save فائل میں لاگو ہوگی۔",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            VideoToolItem.COMPRESS -> {
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FilterChip(
+                                        selected = timeline.compressPreset == null,
+                                        onClick = {
+                                            pushUndo()
+                                            timeline = timeline.copy(compressPreset = null)
+                                            resultMessage = "اصل معیار منتخب کیا گیا"
+                                        },
+                                        label = { Text("اصل", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    )
+                                    FilterChip(
+                                        selected = timeline.compressPreset == CompressPreset.SMALL,
+                                        onClick = {
+                                            pushUndo()
+                                            timeline = timeline.copy(compressPreset = CompressPreset.SMALL)
+                                            resultMessage = "کم معیار (480p) منتخب — چھوٹا فائل سائز"
+                                        },
+                                        label = { Text("کم (480p)", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    )
+                                    FilterChip(
+                                        selected = timeline.compressPreset == CompressPreset.MEDIUM,
+                                        onClick = {
+                                            pushUndo()
+                                            timeline = timeline.copy(compressPreset = CompressPreset.MEDIUM)
+                                            resultMessage = "درمیانی معیار (720p) منتخب"
+                                        },
+                                        label = { Text("درمیانی (720p)", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    )
+                                    FilterChip(
+                                        selected = timeline.compressPreset == CompressPreset.HIGH,
+                                        onClick = {
+                                            pushUndo()
+                                            timeline = timeline.copy(compressPreset = CompressPreset.HIGH)
+                                            resultMessage = "زیادہ معیار (1080p) منتخب"
+                                        },
+                                        label = { Text("زیادہ (1080p)", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    )
+                                }
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
+            HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            // 6. BOTTOM HORIZONTAL SCROLLABLE TOOL ROW (zero clipped tools)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${exportState.label} cancelled.", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                    IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = "Dismiss") }
-                }
-            }
-        }
-        is EditorExportState.Error -> {
-            Surface(
-                color = MaterialTheme.colorScheme.errorContainer,
-                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("${exportState.label} failed", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text(exportState.message, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                VideoToolItem.entries.forEach { tool ->
+                    val enabled = toolDisabledReason(tool) == null
+                    val selected = when (tool) {
+                        VideoToolItem.SPLIT -> timeline.splitTimelineMs != null
+                        VideoToolItem.ROTATE -> activePanel == VideoToolItem.ROTATE || timeline.normalizedRotation != 0
+                        VideoToolItem.MIRROR -> activePanel == VideoToolItem.MIRROR || timeline.flipHorizontal || timeline.flipVertical
+                        VideoToolItem.CROP -> activePanel == VideoToolItem.CROP || timeline.cropAspect != CropAspect.FREE || timeline.hasFreeCrop
+                        VideoToolItem.SPEED -> activePanel == VideoToolItem.SPEED || abs(timeline.speed - 1f) >= 0.02f
+                        VideoToolItem.COLOR -> activePanel == VideoToolItem.COLOR || timeline.hasColorEdits
+                        VideoToolItem.MUTE -> timeline.mute
+                        VideoToolItem.COMPRESS -> activePanel == VideoToolItem.COMPRESS || timeline.compressPreset != null
+                        else -> false
                     }
-                    IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = "Dismiss") }
+                    val icon = if (tool == VideoToolItem.MUTE && !timeline.mute) {
+                        Icons.AutoMirrored.Rounded.VolumeUp
+                    } else tool.icon
+                    VideoToolChip(
+                        label = tool.label,
+                        icon = icon,
+                        selected = selected,
+                        enabled = enabled,
+                        testTag = tool.testTag,
+                        onClick = { handleToolClick(tool) },
+                    )
                 }
             }
         }
+    }
+
+    if (showSaveDialog) {
+        val splitMark = timeline.splitTimelineMs
+        val willSplit = splitMark != null && splitMark in 500L..(timeline.rawDurationMs - 500L)
+        VideoSaveDialog(
+            initialFileName = "${baseTitle}_edited",
+            willSplitTwoFiles = willSplit,
+            timeline = timeline,
+            onDismiss = { showSaveDialog = false },
+            onConfirmSave = { chosenName ->
+                showSaveDialog = false
+                val label = if (willSplit) "2 ویڈیوز محفوظ ہو رہی ہیں" else "ویڈیو محفوظ ہو رہی ہے"
+                onRunExport(label) { onProgress ->
+                    VideoEditorEngine.exportVideoTimeline(
+                        context = context,
+                        sourceUri = primaryUri,
+                        timeline = timeline,
+                        customFileName = chosenName,
+                        onProgress = onProgress,
+                    )
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CompactLabeledSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
+            valueRange = range,
+        )
     }
 }

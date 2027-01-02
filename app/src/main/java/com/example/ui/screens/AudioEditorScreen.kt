@@ -1,69 +1,60 @@
 package com.example.ui.screens
 
 import android.media.MediaPlayer
+import android.media.PlaybackParams
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.CallSplit
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Crop
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.RingVolume
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.ZoomIn
-import androidx.compose.material.icons.rounded.ZoomOut
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,1176 +63,1180 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.data.model.MediaItemData
-import com.example.editor.AudioEditList
 import com.example.editor.AudioEditorEngine
-import com.example.editor.AudioEqParams
-import com.example.editor.AudioEqPreset
-import com.example.editor.AudioOutputFormat
-import com.example.editor.AudioTimeRange
+import com.example.editor.AudioEditorSnapshot
+import com.example.editor.AudioTimelineOps
+import com.example.editor.AudioTimelineState
 import com.example.editor.EditorExportState
 import com.example.editor.ExportOutput
 import com.example.editor.RingtoneTarget
 import com.example.ui.components.formatDuration
-import com.example.ui.util.finiteOr
-import com.example.ui.util.safeFraction
-import com.example.ui.util.safeRoundToInt
-import com.example.ui.util.safeRoundToLong
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
-private enum class AudioEditorTab(val label: String) {
-    EDIT("Edit"),
-    EFFECTS("Effects"),
-    EQ_TEMPO("EQ & Tempo"),
-    EXPORT("Merge & Export"),
+private enum class AudioEditorTool(
+    val label: String,
+    val icon: ImageVector,
+    val description: String,
+    val testTag: String,
+) {
+    KEEP_SELECTION(
+        label = "Keep Selection",
+        icon = Icons.Rounded.Crop,
+        description = "Keep Selection: صرف منتخب حصہ رکھتا ہے اور باقی ہٹا دیتا ہے۔",
+        testTag = "tool_keep_selection",
+    ),
+    CUT_MIDDLE(
+        label = "Cut Middle",
+        icon = Icons.Rounded.ContentCut,
+        description = "Cut Middle: انتخاب کا حصہ ہٹا کر بائیں اور دائیں حصوں کو جوڑ دیتا ہے۔",
+        testTag = "tool_cut_middle",
+    ),
+    DELETE_START(
+        label = "Delete Start",
+        icon = Icons.Rounded.DeleteSweep,
+        description = "Delete Start: 00:00 سے پلے ہیڈ (سفید/دوسری لائن) تک شروع کا حصہ ہٹا دیتا ہے۔",
+        testTag = "tool_delete_start",
+    ),
+    DELETE_END(
+        label = "Delete End",
+        icon = Icons.Rounded.DeleteSweep,
+        description = "Delete End: پلے ہیڈ سے آخر تک کا حصہ ہٹا دیتا ہے۔",
+        testTag = "tool_delete_end",
+    ),
+    SPLIT(
+        label = "Split at Playhead",
+        icon = Icons.AutoMirrored.Rounded.CallSplit,
+        description = "Split at Playhead: پلے ہیڈ پر تقسیم کا نشان لگاتا ہے؛ Save پر 2 الگ فائلیں محفوظ ہوں گی۔",
+        testTag = "tool_split",
+    ),
+    FADE(
+        label = "Fade In / Out",
+        icon = Icons.Rounded.GraphicEq,
+        description = "Fade In / Out: انتخاب کے شروع یا آخر میں آواز دھیرے بڑھاتا یا کم کرتا ہے۔",
+        testTag = "tool_fade",
+    ),
+    VOLUME(
+        label = "Volume",
+        icon = Icons.AutoMirrored.Rounded.VolumeUp,
+        description = "Volume: آواز کی سطح 0% سے 200% تک لائیو پیش نظارہ کے ساتھ بدلتا ہے۔",
+        testTag = "tool_volume",
+    ),
+    SPEED(
+        label = "Speed",
+        icon = Icons.Rounded.Speed,
+        description = "Speed: پِچ بدلے بغیر رفتار 0.5× سے 2.0× تک بدلتا ہے۔",
+        testTag = "tool_speed",
+    ),
+    REVERSE(
+        label = "Reverse",
+        icon = Icons.Rounded.SwapHoriz,
+        description = "Reverse: منتخب حصے کو الٹ دیتا ہے (پیش نظارہ سیدھا چلتا ہے، Save میں الٹ محفوظ ہوگا)۔",
+        testTag = "tool_reverse",
+    ),
+    NORMALIZE(
+        label = "Normalize",
+        icon = Icons.Rounded.Equalizer,
+        description = "Normalize: پوری آڈیو کی بلند آواز کو متوازن اور صاف سطح پر لاتا ہے۔",
+        testTag = "tool_normalize",
+    ),
+    MUTE(
+        label = "Mute Selection",
+        icon = Icons.AutoMirrored.Rounded.VolumeOff,
+        description = "Mute Selection: منتخب حصے کو خاموش (یا دوبارہ بحال) کرتا ہے۔",
+        testTag = "tool_mute",
+    ),
+    EXTRACT_CLIP(
+        label = "Extract Clip",
+        icon = Icons.Rounded.FileDownload,
+        description = "Extract Clip: صرف منتخب حصے کو نئی الگ فائل کے طور پر محفوظ کرتا ہے۔",
+        testTag = "tool_extract_clip",
+    ),
 }
 
 @Composable
 fun AudioEditorScreen(
     initialTracks: List<MediaItemData>,
-    allLibraryAudio: List<MediaItemData>,
+    @Suppress("UNUSED_PARAMETER") allLibraryAudio: List<MediaItemData>,
     exportState: EditorExportState,
     onRunExport: (label: String, block: suspend (onProgress: (Float) -> Unit) -> Result<ExportOutput>) -> Unit,
     onCancelExport: () -> Unit,
     onResetExportState: () -> Unit,
     onPlayOutput: (ExportOutput) -> Unit,
-    onAssignRingtoneOutput: (ExportOutput, RingtoneTarget) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onAssignRingtoneOutput: (ExportOutput, RingtoneTarget) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val primary = initialTracks.firstOrNull() ?: run {
-        LaunchedEffect(Unit) { onBack() }
+    val context = LocalContext.current
+    val colorScheme = MaterialTheme.colorScheme
+    val sourceTrack = remember(initialTracks) { initialTracks.firstOrNull() }
+
+    if (sourceTrack == null) {
+        BackHandler { onBack() }
+        Surface(modifier = modifier.fillMaxSize(), color = colorScheme.background) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "کوئی آڈیو فائل منتخب نہیں کی گئی۔",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("واپس جائیں", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
         return
     }
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
-    var activeTab by rememberSaveable { mutableStateOf(AudioEditorTab.EDIT) }
-    var isDecoding by remember(primary.uri) { mutableStateOf(true) }
-    var decodeProgress by remember(primary.uri) { mutableFloatStateOf(0f) }
-    var decodeJob by remember(primary.uri) { mutableStateOf<Job?>(null) }
-    var loadError by remember(primary.uri) { mutableStateOf<String?>(null) }
-    var statusMessage by remember { mutableStateOf<String?>(null) }
-    var retryTick by remember { mutableLongStateOf(0L) }
+    val sourceUri = remember(sourceTrack.uri) { Uri.parse(sourceTrack.uri) }
+    val baseTitle = remember(sourceTrack.title) {
+        sourceTrack.title.substringBeforeLast('.').ifBlank { "VeloAudio" }
+    }
 
-    // Memory-safe peaks only (a few KB even for 2-hour audio files)
-    var peaks by remember(primary.uri) { mutableStateOf<List<Float>>(emptyList()) }
-    var sourceDurationMs by remember(primary.uri) { mutableLongStateOf(primary.durationMs.coerceAtLeast(0L)) }
+    // Waveform loading state
+    var sourcePeaks by remember(sourceUri) { mutableStateOf<List<Float>>(emptyList()) }
+    var isLoadingWaveform by remember(sourceUri) { mutableStateOf(true) }
+    var loadProgress by remember(sourceUri) { mutableFloatStateOf(0f) }
+    var loadError by remember(sourceUri) { mutableStateOf<String?>(null) }
+    var loadAttempt by remember(sourceUri) { mutableIntStateOf(0) }
 
-    // Non-destructive edit list + tiny undo/redo stacks (zero PCM retained in RAM!)
-    var editList by remember(primary.uri) {
-        mutableStateOf(
-            AudioEditList(
-                sourceDurationMs = primary.durationMs.coerceAtLeast(0L),
-                trimStartMs = 0L,
-                trimEndMs = primary.durationMs.coerceAtLeast(0L),
-            ),
+    // Non-destructive timeline state + selection + playhead
+    val initialDur = sourceTrack.durationMs.coerceAtLeast(0L)
+    var timeline by remember(sourceUri) { mutableStateOf(AudioTimelineState.initial(initialDur)) }
+    var selStartMs by remember(sourceUri) { mutableLongStateOf(0L) }
+    var selEndMs by remember(sourceUri) { mutableLongStateOf(initialDur) }
+    var playheadMs by remember(sourceUri) { mutableLongStateOf(0L) }
+
+    // Undo / Redo stacks (zero PCM in RAM)
+    val undoStack = remember(sourceUri) { mutableStateListOf<AudioEditorSnapshot>() }
+    val redoStack = remember(sourceUri) { mutableStateListOf<AudioEditorSnapshot>() }
+    var pendingDragSnapshot by remember { mutableStateOf<AudioEditorSnapshot?>(null) }
+    var pendingSliderSnapshot by remember { mutableStateOf<AudioEditorSnapshot?>(null) }
+
+    // UI feedback & tool panels
+    var activeToolPanel by remember { mutableStateOf<AudioEditorTool?>(null) }
+    var selectedToolInfo by remember { mutableStateOf<String?>(null) }
+    var resultMessage by remember { mutableStateOf("آڈیو تیار ہے — کوئی بھی ٹول منتخب کریں یا ہینڈل کھینچیں۔") }
+    var resultIsError by remember { mutableStateOf(false) }
+
+    // Fade slider display state (mirrors selection)
+    var fadeInMs by remember { mutableLongStateOf(0L) }
+    var fadeOutMs by remember { mutableLongStateOf(0L) }
+
+    // Save dialog state
+    var showSaveDialog by remember { mutableStateOf(false) }
+    var saveDialogExtractOnly by remember { mutableStateOf(false) }
+
+    // Audio preview player state
+    var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    var loudnessEnhancer by remember { mutableStateOf<LoudnessEnhancer?>(null) }
+    var boostSupported by remember { mutableStateOf<Boolean?>(null) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var currentSegmentIdx by remember { mutableIntStateOf(-1) }
+    var playbackError by remember { mutableStateOf<String?>(null) }
+
+    fun snapshot(): AudioEditorSnapshot = AudioEditorSnapshot(
+        timeline = timeline,
+        selStartMs = selStartMs,
+        selEndMs = selEndMs,
+        playheadMs = playheadMs,
+    )
+
+    fun pushUndo(snap: AudioEditorSnapshot = snapshot()) {
+        if (undoStack.size >= 40) undoStack.removeAt(0)
+        undoStack.add(snap)
+        redoStack.clear()
+    }
+
+    fun applySnapshot(snap: AudioEditorSnapshot) {
+        timeline = snap.timeline
+        val maxDur = snap.timeline.rawDurationMs.coerceAtLeast(0L)
+        selStartMs = snap.selStartMs.coerceIn(0L, maxDur)
+        selEndMs = snap.selEndMs.coerceIn(selStartMs, maxDur)
+        playheadMs = snap.playheadMs.coerceIn(0L, maxDur)
+        currentSegmentIdx = -1
+    }
+
+    fun stopPlayback(resetError: Boolean = false) {
+        runCatching {
+            mediaPlayer?.let { mp ->
+                if (mp.isPlaying) mp.pause()
+            }
+        }
+        isPlaying = false
+        currentSegmentIdx = -1
+        if (resetError) playbackError = null
+    }
+
+    fun releasePlayer() {
+        isPlaying = false
+        runCatching { loudnessEnhancer?.release() }
+        loudnessEnhancer = null
+        runCatching { mediaPlayer?.release() }
+        mediaPlayer = null
+    }
+
+    fun applyAudioFxToPlayer(mp: MediaPlayer, segMuted: Boolean, fadeGain: Float) {
+        val volRatio = (timeline.volumePercent / 100f).coerceIn(0f, 2f)
+        val baseGain = if (segMuted) 0f else (volRatio.coerceAtMost(1f) * fadeGain).coerceIn(0f, 1f)
+        runCatching { mp.setVolume(baseGain, baseGain) }
+
+        if (timeline.volumePercent > 100 && !segMuted) {
+            val targetMb = ((timeline.volumePercent - 100) * 14).coerceIn(0, 1400)
+            if (loudnessEnhancer == null && boostSupported != false) {
+                runCatching {
+                    LoudnessEnhancer(mp.audioSessionId).apply {
+                        setTargetGain(targetMb)
+                        enabled = true
+                    }
+                }.onSuccess {
+                    loudnessEnhancer = it
+                    boostSupported = true
+                }.onFailure {
+                    boostSupported = false
+                }
+            } else {
+                loudnessEnhancer?.let { enh ->
+                    runCatching {
+                        enh.setTargetGain(targetMb)
+                        enh.enabled = true
+                    }
+                }
+            }
+        } else {
+            loudnessEnhancer?.let { enh ->
+                runCatching {
+                    enh.setTargetGain(0)
+                    enh.enabled = false
+                }
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching {
+                val safeSpeed = if (timeline.speed.isFinite()) timeline.speed.coerceIn(0.5f, 2.0f) else 1f
+                val params = PlaybackParams().setSpeed(safeSpeed).setPitch(1.0f)
+                mp.playbackParams = params
+            }
+        }
+    }
+
+    fun seekPlayerToTimelineMs(targetRawMs: Long) {
+        val total = timeline.rawDurationMs.coerceAtLeast(0L)
+        val clamped = targetRawMs.coerceIn(0L, total)
+        playheadMs = clamped
+        val mp = mediaPlayer ?: return
+        val pt = AudioTimelineOps.mapTimelineMsToSource(timeline, clamped) ?: return
+        currentSegmentIdx = pt.segmentIndex
+        runCatching { mp.seekTo(pt.sourcePosMs.toInt()) }
+        applyAudioFxToPlayer(mp, pt.segment.muted, 1f)
+    }
+
+    fun ensurePlayerPreparedAndPlay() {
+        if (timeline.segments.isEmpty() || timeline.rawDurationMs < 50L) {
+            resultMessage = "چلانے کے لیے کوئی آڈیو حصہ موجود نہیں ہے۔"
+            resultIsError = true
+            return
+        }
+        playbackError = null
+        val startAt = if (playheadMs >= timeline.rawDurationMs - 80L) 0L else playheadMs
+        playheadMs = startAt
+        val existing = mediaPlayer
+        if (existing != null) {
+            val pt = AudioTimelineOps.mapTimelineMsToSource(timeline, startAt)
+            if (pt != null) {
+                currentSegmentIdx = pt.segmentIndex
+                runCatching {
+                    existing.seekTo(pt.sourcePosMs.toInt())
+                    applyAudioFxToPlayer(existing, pt.segment.muted, 1f)
+                    existing.start()
+                    isPlaying = true
+                }.onFailure { err ->
+                    playbackError = err.message ?: "پیش نظارہ چلانے میں مسئلہ۔"
+                    resultMessage = "چلانا ناکام رہا: ${playbackError}"
+                    resultIsError = true
+                    stopPlayback()
+                }
+            }
+            return
+        }
+
+        val mp = MediaPlayer()
+        mediaPlayer = mp
+        runCatching {
+            mp.setDataSource(context, sourceUri)
+            mp.setOnPreparedListener { prepared ->
+                if (mediaPlayer !== prepared) {
+                    runCatching { prepared.release() }
+                    return@setOnPreparedListener
+                }
+                val pt = AudioTimelineOps.mapTimelineMsToSource(timeline, startAt)
+                if (pt != null) {
+                    currentSegmentIdx = pt.segmentIndex
+                    runCatching { prepared.seekTo(pt.sourcePosMs.toInt()) }
+                    applyAudioFxToPlayer(prepared, pt.segment.muted, 1f)
+                }
+                runCatching {
+                    prepared.start()
+                    isPlaying = true
+                }.onFailure { err ->
+                    playbackError = err.message ?: "پیش نظارہ چلانے میں مسئلہ۔"
+                    resultMessage = "چلانا ناکام رہا: $playbackError"
+                    resultIsError = true
+                    isPlaying = false
+                }
+            }
+            mp.setOnErrorListener { _, what, extra ->
+                if (mediaPlayer === mp) {
+                    playbackError = "آڈیو پلیئر خرابی ($what/$extra)"
+                    resultMessage = "پیش نظارہ ناکام رہا: $playbackError"
+                    resultIsError = true
+                    releasePlayer()
+                }
+                true
+            }
+            mp.prepareAsync()
+        }.onFailure { err ->
+            if (mediaPlayer === mp) mediaPlayer = null
+            runCatching { mp.release() }
+            playbackError = err.message ?: "اس فائل کا پیش نظارہ نہیں چل سکا۔"
+            resultMessage = "پیش نظارہ ناکام رہا: $playbackError"
+            resultIsError = true
+            isPlaying = false
+        }
+    }
+
+    // Stream waveform peaks on IO thread
+    LaunchedEffect(sourceUri, loadAttempt) {
+        isLoadingWaveform = true
+        loadError = null
+        loadProgress = 0.02f
+        val res = AudioEditorEngine.decodeWaveformPeaksStreaming(
+            context = context,
+            sourceUri = sourceUri,
+            knownDurationMs = sourceTrack.durationMs,
+            barCount = 240,
+            onProgress = { p -> loadProgress = p.coerceIn(0f, 1f) },
+            onPartialPeaks = { partial -> sourcePeaks = partial },
         )
-    }
-    val undoStack = remember(primary.uri) { mutableStateListOf<AudioEditList>() }
-    val redoStack = remember(primary.uri) { mutableStateListOf<AudioEditList>() }
-
-    // Selection & zoom state
-    var selStartMs by remember(primary.uri) { mutableLongStateOf(0L) }
-    var selEndMs by remember(primary.uri) { mutableLongStateOf(primary.durationMs.coerceAtLeast(0L)) }
-    var zoomFactor by remember { mutableFloatStateOf(1f) }
-    var playheadMs by remember { mutableLongStateOf(0L) }
-
-    // Effects UI draft state
-    var fadeInMs by remember { mutableLongStateOf(800L) }
-    var fadeOutMs by remember { mutableLongStateOf(1200L) }
-    var gainPercent by remember { mutableFloatStateOf(100f) }
-
-    // EQ & Tempo UI draft state
-    var eqBassDb by remember { mutableFloatStateOf(0f) }
-    var eqMidDb by remember { mutableFloatStateOf(0f) }
-    var eqTrebleDb by remember { mutableFloatStateOf(0f) }
-    var speed by remember { mutableFloatStateOf(1f) }
-    var pitch by remember { mutableFloatStateOf(1f) }
-
-    // Export settings
-    var outputFormat by remember { mutableStateOf(AudioOutputFormat.M4A_AAC) }
-    var showMergePicker by remember { mutableStateOf(false) }
-
-    // Lightweight streaming MediaPlayer preview (zero temp WAV files!)
-    var previewPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
-    var isPreviewPlaying by remember { mutableStateOf(false) }
-
-    fun stopPreview() {
-        runCatching { previewPlayer?.stop() }
-        runCatching { previewPlayer?.release() }
-        previewPlayer = null
-        isPreviewPlaying = false
+        res.onSuccess { result ->
+            sourcePeaks = result.peaks
+            val resolvedDur = if (result.durationMs > 0L) result.durationMs else sourceTrack.durationMs
+            if (resolvedDur > 0L && (!timeline.hasEdits && abs(resolvedDur - timeline.sourceDurationMs) > 500L)) {
+                timeline = AudioTimelineState.initial(resolvedDur)
+                selStartMs = 0L
+                selEndMs = resolvedDur
+            }
+            loadProgress = 1f
+            isLoadingWaveform = false
+        }.onFailure { err ->
+            loadError = "ویو فارم پڑھنے میں مسئلہ: ${err.message ?: "نامعلوم خرابی"}"
+            isLoadingWaveform = false
+        }
     }
 
-    fun cancelDecodeAndExit() {
-        runCatching { decodeJob?.cancel() }
-        decodeJob = null
-        stopPreview()
+    // Drive smooth playhead & multi-segment jumping during playback
+    LaunchedEffect(isPlaying, timeline) {
+        if (!isPlaying) return@LaunchedEffect
+        var lastTickMs = System.currentTimeMillis()
+        while (isPlaying) {
+            delay(40L)
+            val now = System.currentTimeMillis()
+            val dt = (now - lastTickMs).coerceIn(0L, 120L)
+            lastTickMs = now
+
+            val mp = mediaPlayer ?: run {
+                isPlaying = false
+                break
+            }
+            val safeSpeed = if (timeline.speed.isFinite()) timeline.speed.coerceIn(0.5f, 2.0f) else 1f
+            val nextPlayhead = playheadMs + (dt * safeSpeed).toLong()
+            val total = timeline.rawDurationMs
+            if (nextPlayhead >= total) {
+                playheadMs = 0L
+                stopPlayback()
+                runCatching { mp.seekTo(0) }
+                break
+            }
+            playheadMs = nextPlayhead
+            val pt = AudioTimelineOps.mapTimelineMsToSource(timeline, nextPlayhead) ?: continue
+            val seg = pt.segment
+            val offsetInSeg = (nextPlayhead - pt.timelineSegStartMs).coerceAtLeast(0L)
+            val remInSeg = (seg.durationMs - offsetInSeg).coerceAtLeast(0L)
+            var fadeGain = 1f
+            if (seg.fadeInMs > 0L && offsetInSeg < seg.fadeInMs) {
+                fadeGain *= (offsetInSeg.toFloat() / seg.fadeInMs.toFloat()).coerceIn(0f, 1f)
+            }
+            if (seg.fadeOutMs > 0L && remInSeg < seg.fadeOutMs) {
+                fadeGain *= (remInSeg.toFloat() / seg.fadeOutMs.toFloat()).coerceIn(0f, 1f)
+            }
+            if (pt.segmentIndex != currentSegmentIdx) {
+                currentSegmentIdx = pt.segmentIndex
+                runCatching { mp.seekTo(pt.sourcePosMs.toInt()) }
+            }
+            applyAudioFxToPlayer(mp, seg.muted, fadeGain)
+            if (!mp.isPlaying) {
+                runCatching { mp.start() }
+            }
+        }
+    }
+
+    // Re-compute rendered waveform peaks instantaneously whenever timeline changes
+    val renderedPeaks = remember(timeline, sourcePeaks) {
+        AudioTimelineOps.renderWaveformPeaks(timeline, sourcePeaks, barCount = 160)
+    }
+
+    // Clean up player when leaving screen
+    DisposableEffect(Unit) {
+        onDispose {
+            releasePlayer()
+        }
+    }
+
+    BackHandler {
+        releasePlayer()
         if (exportState is EditorExportState.Running) {
             onCancelExport()
         }
-        onResetExportState()
         onBack()
     }
 
-    fun pushEdit(next: AudioEditList, label: String) {
-        undoStack.add(editList)
-        if (undoStack.size > 32) undoStack.removeAt(0)
-        redoStack.clear()
-        editList = next
-        statusMessage = label
-    }
+    // Tool availability rules (zero silent buttons: disabled reason is ALWAYS shown when tapped)
+    val totalRawMs = timeline.rawDurationMs
+    val selDurationMs = (selEndMs - selStartMs).coerceAtLeast(0L)
+    val hasValidSelection = selDurationMs >= 100L
+    val isWholeSelected = selStartMs <= 50L && selEndMs >= totalRawMs - 50L
+    val hasPlayheadLeft = playheadMs >= 100L && totalRawMs - playheadMs >= 200L
+    val hasPlayheadRight = playheadMs >= 200L && totalRawMs - playheadMs >= 100L
+    val canSplitHere = playheadMs >= 300L && totalRawMs - playheadMs >= 300L
 
-    DisposableEffect(Unit) {
-        onDispose {
-            runCatching { decodeJob?.cancel() }
-            stopPreview()
+    fun toolDisabledReason(tool: AudioEditorTool): String? = when (tool) {
+        AudioEditorTool.KEEP_SELECTION -> when {
+            !hasValidSelection -> "Keep Selection: پہلے ویو فارم ہینڈلز سے کم از کم 0.1 سیکنڈ منتخب کریں۔"
+            isWholeSelected -> "Keep Selection: پورا آڈیو پہلے سے منتخب ہے؛ ہینڈلز اندر کھینچیں۔"
+            else -> null
         }
-    }
-
-    BackHandler { cancelDecodeAndExit() }
-
-    // Streaming disk-cached waveform extraction — never holds full PCM in memory
-    LaunchedEffect(primary.uri, retryTick) {
-        decodeJob?.cancel()
-        isDecoding = true
-        decodeProgress = 0f
-        loadError = null
-        peaks = emptyList()
-
-        val job = launch {
-            try {
-                val parsedUri = runCatching { Uri.parse(primary.uri) }.getOrNull()
-                    ?: throw IllegalArgumentException("Invalid audio file URI.")
-                val res = AudioEditorEngine.decodeWaveformPeaksStreaming(
-                    context = context,
-                    sourceUri = parsedUri,
-                    knownDurationMs = primary.durationMs.coerceAtLeast(0L),
-                    barCount = 240,
-                    onProgress = { p -> decodeProgress = p.finiteOr(0f).coerceIn(0f, 1f) },
-                    onPartialPeaks = { partial ->
-                        if (partial.isNotEmpty()) peaks = partial
-                    },
-                )
-                res.onSuccess { result ->
-                    val dur = result.durationMs.coerceAtLeast(0L)
-                    sourceDurationMs = dur
-                    peaks = result.peaks
-                    editList = AudioEditList(
-                        sourceDurationMs = dur,
-                        trimStartMs = 0L,
-                        trimEndMs = dur,
-                    )
-                    selStartMs = 0L
-                    selEndMs = dur
-                    playheadMs = 0L
-                    decodeProgress = 1f
-                    isDecoding = false
-                    if (dur <= 0L) {
-                        statusMessage = "Duration unavailable — timeline locked"
-                    } else if (result.fromCache) {
-                        statusMessage = "Loaded cached waveform"
-                    }
-                }.onFailure { err ->
-                    if (err is CancellationException) throw err
-                    loadError = err.localizedMessage?.takeIf { it.isNotBlank() }
-                        ?: "Unsupported or corrupt audio file."
-                    isDecoding = false
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                loadError = t.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: "Could not open audio file safely."
-                isDecoding = false
-            }
+        AudioEditorTool.CUT_MIDDLE -> when {
+            !hasValidSelection -> "Cut Middle: کاٹنے کے لیے کم از کم 0.1 سیکنڈ منتخب کریں۔"
+            isWholeSelected -> "Cut Middle: پورا آڈیو نہیں کاٹ سکتے؛ ہینڈلز سے درمیانی حصہ منتخب کریں۔"
+            else -> null
         }
-        decodeJob = job
+        AudioEditorTool.DELETE_START -> if (!hasPlayheadLeft) {
+            "Delete Start: ویو فارم پر ٹیپ کر کے پلے ہیڈ کو 00:00 سے آگے رکھیں۔"
+        } else null
+        AudioEditorTool.DELETE_END -> if (!hasPlayheadRight) {
+            "Delete End: ویو فارم پر ٹیپ کر کے پلے ہیڈ کو آخر سے پہلے رکھیں۔"
+        } else null
+        AudioEditorTool.SPLIT -> if (!canSplitHere) {
+            "Split at Playhead: پلے ہیڈ کو شروع اور آخر سے کم از کم 0.3 سیکنڈ دور رکھیں۔"
+        } else null
+        AudioEditorTool.FADE -> if (!hasValidSelection) {
+            "Fade In / Out: کم از کم 0.1 سیکنڈ منتخب کریں۔"
+        } else null
+        AudioEditorTool.VOLUME -> if (totalRawMs < 50L) "Volume: آڈیو خالی ہے۔" else null
+        AudioEditorTool.SPEED -> if (totalRawMs < 50L) "Speed: آڈیو خالی ہے۔" else null
+        AudioEditorTool.REVERSE -> if (!hasValidSelection) {
+            "Reverse: الٹنے کے لیے کم از کم 0.1 سیکنڈ منتخب کریں۔"
+        } else null
+        AudioEditorTool.NORMALIZE -> if (totalRawMs < 50L) "Normalize: آڈیو خالی ہے۔" else null
+        AudioEditorTool.MUTE -> if (!hasValidSelection) {
+            "Mute Selection: خاموش کرنے کے لیے کم از کم 0.1 سیکنڈ منتخب کریں۔"
+        } else null
+        AudioEditorTool.EXTRACT_CLIP -> if (!hasValidSelection) {
+            "Extract Clip: الگ فائل بنانے کے لیے کم از کم 0.1 سیکنڈ منتخب کریں۔"
+        } else null
     }
 
-    // Preview playhead poll only while playing
-    LaunchedEffect(isPreviewPlaying, selStartMs, selEndMs) {
-        while (isActive && isPreviewPlaying) {
-            val mp = previewPlayer ?: break
-            val cur = runCatching { mp.currentPosition.toLong() }.getOrDefault(0L)
-            playheadMs = cur.coerceIn(0L, sourceDurationMs.coerceAtLeast(0L))
-            if (selEndMs > selStartMs + 100L && cur >= selEndMs) {
-                stopPreview()
-                playheadMs = selStartMs
-                break
-            }
-            delay(80L)
-        }
-    }
-
-    fun togglePlaySelection() {
-        if (isDecoding || sourceDurationMs <= 0L) return
-        if (isPreviewPlaying) {
-            stopPreview()
+    fun handleToolClick(tool: AudioEditorTool) {
+        val reason = toolDisabledReason(tool)
+        if (reason != null) {
+            selectedToolInfo = reason
+            resultMessage = reason
+            resultIsError = true
             return
         }
-        runCatching {
-            stopPreview()
-            val mp = MediaPlayer().apply {
-                setDataSource(context, Uri.parse(primary.uri))
-                setOnCompletionListener {
-                    isPreviewPlaying = false
-                    playheadMs = selStartMs
-                }
-                setOnErrorListener { _, _, _ ->
-                    isPreviewPlaying = false
-                    statusMessage = "Preview playback error"
-                    true
-                }
-                prepare()
-                val startTarget = selStartMs.coerceIn(0L, sourceDurationMs).toInt()
-                seekTo(startTarget)
-                start()
+        selectedToolInfo = tool.description
+        resultIsError = false
+
+        when (tool) {
+            AudioEditorTool.KEEP_SELECTION -> {
+                val oldStart = selStartMs
+                val oldEnd = selEndMs
+                val updated = AudioTimelineOps.keepSelection(timeline, oldStart, oldEnd) ?: return
+                pushUndo()
+                stopPlayback()
+                timeline = updated
+                selStartMs = 0L
+                selEndMs = updated.rawDurationMs
+                playheadMs = 0L
+                resultMessage = "${formatDuration(oldStart)} سے ${formatDuration(oldEnd)} رکھا گیا"
+                activeToolPanel = null
             }
-            previewPlayer = mp
-            playheadMs = selStartMs
-            isPreviewPlaying = true
-        }.onFailure { err ->
-            stopPreview()
-            statusMessage = err.localizedMessage ?: "Preview failed"
+            AudioEditorTool.CUT_MIDDLE -> {
+                val oldStart = selStartMs
+                val oldEnd = selEndMs
+                val updated = AudioTimelineOps.cutMiddle(timeline, oldStart, oldEnd) ?: return
+                pushUndo()
+                stopPlayback()
+                timeline = updated
+                selStartMs = 0L
+                selEndMs = updated.rawDurationMs
+                playheadMs = oldStart.coerceIn(0L, updated.rawDurationMs)
+                resultMessage = "درمیانی حصہ (${formatDuration(oldStart)} سے ${formatDuration(oldEnd)}) ہٹا دیا گیا"
+                activeToolPanel = null
+            }
+            AudioEditorTool.DELETE_START -> {
+                val cut = playheadMs
+                val updated = AudioTimelineOps.deleteStart(timeline, cut) ?: return
+                pushUndo()
+                stopPlayback()
+                timeline = updated
+                selStartMs = 0L
+                selEndMs = updated.rawDurationMs
+                playheadMs = 0L
+                resultMessage = "00:00 سے ${formatDuration(cut)} تک کا حصہ ہٹایا گیا"
+                activeToolPanel = null
+            }
+            AudioEditorTool.DELETE_END -> {
+                val cut = playheadMs
+                val oldTotal = timeline.rawDurationMs
+                val updated = AudioTimelineOps.deleteEnd(timeline, cut) ?: return
+                pushUndo()
+                stopPlayback()
+                timeline = updated
+                selStartMs = 0L
+                selEndMs = updated.rawDurationMs
+                playheadMs = updated.rawDurationMs
+                resultMessage = "${formatDuration(cut)} سے ${formatDuration(oldTotal)} تک کا حصہ ہٹایا گیا"
+                activeToolPanel = null
+            }
+            AudioEditorTool.SPLIT -> {
+                pushUndo()
+                val alreadyHere = timeline.splitTimelineMs?.let { abs(it - playheadMs) < 120L } == true
+                if (alreadyHere) {
+                    timeline = timeline.copy(splitTimelineMs = null)
+                    resultMessage = "Split نشان ہٹا دیا گیا"
+                } else {
+                    timeline = timeline.copy(splitTimelineMs = playheadMs)
+                    resultMessage = "Split نشان ${formatDuration(playheadMs)} پر لگا — Save پر 2 فائلیں بنیں گی"
+                }
+                activeToolPanel = null
+            }
+            AudioEditorTool.FADE -> {
+                activeToolPanel = if (activeToolPanel == AudioEditorTool.FADE) null else AudioEditorTool.FADE
+                resultMessage = "Fade سلائیڈر سے شروع یا آخر کی آواز دھیرے کریں"
+            }
+            AudioEditorTool.VOLUME -> {
+                activeToolPanel = if (activeToolPanel == AudioEditorTool.VOLUME) null else AudioEditorTool.VOLUME
+                resultMessage = "Volume سلائیڈر سے 0% سے 200% تک آواز بدلیں"
+            }
+            AudioEditorTool.SPEED -> {
+                activeToolPanel = if (activeToolPanel == AudioEditorTool.SPEED) null else AudioEditorTool.SPEED
+                resultMessage = "Speed سلائیڈر سے رفتار 0.5× سے 2.0× تک بدلیں (پِچ نہیں بدلے گی)"
+            }
+            AudioEditorTool.REVERSE -> {
+                val updated = AudioTimelineOps.reverseSelection(timeline, selStartMs, selEndMs) ?: return
+                pushUndo()
+                timeline = updated
+                resultMessage = "${formatDuration(selStartMs)} سے ${formatDuration(selEndMs)} الٹ دیا گیا (پیش نظارہ سیدھا، Save میں الٹ)"
+                activeToolPanel = null
+            }
+            AudioEditorTool.NORMALIZE -> {
+                pushUndo()
+                val next = !timeline.normalize
+                timeline = timeline.copy(normalize = next)
+                resultMessage = if (next) "آواز کو متوازن (Normalize) کیا گیا" else "Normalize بند کیا گیا"
+                activeToolPanel = null
+            }
+            AudioEditorTool.MUTE -> {
+                val res = AudioTimelineOps.toggleMuteSelection(timeline, selStartMs, selEndMs) ?: return
+                pushUndo()
+                timeline = res.first
+                resultMessage = if (res.second) {
+                    "${formatDuration(selStartMs)} سے ${formatDuration(selEndMs)} خاموش کیا گیا"
+                } else {
+                    "${formatDuration(selStartMs)} سے ${formatDuration(selEndMs)} کی آواز بحال کی گئی"
+                }
+                activeToolPanel = null
+            }
+            AudioEditorTool.EXTRACT_CLIP -> {
+                stopPlayback()
+                saveDialogExtractOnly = true
+                showSaveDialog = true
+            }
         }
     }
 
-    val isRunning = exportState is EditorExportState.Running
-    val safeDurMs = sourceDurationMs.coerceAtLeast(0L)
-    val editingEnabled = !isDecoding && loadError == null && safeDurMs > 0L && !isRunning
-    val displayDecodePct = (decodeProgress.finiteOr(0f).coerceIn(0f, 1f) * 100f).safeRoundToInt(0)
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .displayCutoutPadding()
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        color = colorScheme.background,
     ) {
-        // Header bar
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .fillMaxSize()
+                .statusBarsPadding()
+                .displayCutoutPadding(),
         ) {
-            IconButton(
-                onClick = { cancelDecodeAndExit() },
-                modifier = Modifier.testTag("audio_editor_back_btn"),
+            // 1. TOP BAR: Back, File name, Undo, Redo, Save
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Icon(
-                    Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
+                IconButton(
+                    onClick = {
+                        releasePlayer()
+                        onBack()
+                    },
+                    modifier = Modifier.testTag("audio_editor_back_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "واپس",
+                    )
+                }
+
                 Text(
-                    text = "Audio Editor",
+                    text = sourceTrack.title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    color = colorScheme.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp),
                 )
-                Text(
-                    text = primary.title,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            IconButton(
-                onClick = {
-                    val prev = undoStack.removeLastOrNull() ?: return@IconButton
-                    redoStack.add(editList)
-                    editList = prev
-                    selStartMs = prev.trimStartMs.coerceIn(0L, safeDurMs)
-                    selEndMs = prev.trimEndMs.coerceIn(selStartMs, safeDurMs)
-                    statusMessage = "Undone"
-                },
-                enabled = editingEnabled && undoStack.isNotEmpty(),
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo")
-            }
-            IconButton(
-                onClick = {
-                    val next = redoStack.removeLastOrNull() ?: return@IconButton
-                    undoStack.add(editList)
-                    editList = next
-                    selStartMs = next.trimStartMs.coerceIn(0L, safeDurMs)
-                    selEndMs = next.trimEndMs.coerceIn(selStartMs, safeDurMs)
-                    statusMessage = "Redone"
-                },
-                enabled = editingEnabled && redoStack.isNotEmpty(),
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo")
-            }
-            Button(
-                onClick = {
-                    val snapshot = editList
-                    onRunExport("Exporting Audio") { onProgress ->
-                        AudioEditorEngine.exportEditList(
-                            context = context,
-                            sourceUri = Uri.parse(primary.uri),
-                            baseTitle = primary.title,
-                            editList = snapshot,
-                            format = outputFormat,
-                            onProgress = onProgress,
-                        )
-                    }
-                },
-                enabled = editingEnabled,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("audio_editor_export_btn"),
-            ) {
-                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Save", fontWeight = FontWeight.Bold)
-            }
-        }
 
-        // Waveform panel: STRICTLY progress state while decoding (NO handles, NO selection, NO zoom)
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp)
-                .height(176.dp),
-        ) {
-            when {
-                isDecoding -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 24.dp, vertical = 18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(
-                            text = "Decoding waveform… $displayDecodePct%",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        LinearProgressIndicator(
-                            progress = { decodeProgress.finiteOr(0f).coerceIn(0f, 1f) },
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(4.dp)),
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        TextButton(
-                            onClick = { cancelDecodeAndExit() },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Cancel", fontWeight = FontWeight.Bold)
+                IconButton(
+                    onClick = {
+                        if (undoStack.isNotEmpty()) {
+                            redoStack.add(snapshot())
+                            val prev = undoStack.removeAt(undoStack.lastIndex)
+                            stopPlayback()
+                            applySnapshot(prev)
+                            resultMessage = "پچھلی تبدیلی واپس کی گئی (Undo)"
+                            resultIsError = false
                         }
+                    },
+                    enabled = undoStack.isNotEmpty(),
+                    modifier = Modifier.testTag("audio_editor_undo_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Undo,
+                        contentDescription = "Undo",
+                    )
+                }
+
+                IconButton(
+                    onClick = {
+                        if (redoStack.isNotEmpty()) {
+                            undoStack.add(snapshot())
+                            val next = redoStack.removeAt(redoStack.lastIndex)
+                            stopPlayback()
+                            applySnapshot(next)
+                            resultMessage = "تبدیلی دوبارہ لاگو کی گئی (Redo)"
+                            resultIsError = false
+                        }
+                    },
+                    enabled = redoStack.isNotEmpty(),
+                    modifier = Modifier.testTag("audio_editor_redo_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Redo,
+                        contentDescription = "Redo",
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        stopPlayback()
+                        saveDialogExtractOnly = false
+                        showSaveDialog = true
+                    },
+                    enabled = totalRawMs >= 100L && exportState !is EditorExportState.Running,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .padding(start = 2.dp, end = 4.dp)
+                        .testTag("audio_editor_save_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Save,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Save", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                }
+            }
+
+            HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            // 2. WAVEFORM (full width, generous space, two draggable handles, straight playhead)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                AudioWaveformEditorBox(
+                    peaks = renderedPeaks,
+                    timeline = timeline,
+                    selStartMs = selStartMs,
+                    selEndMs = selEndMs,
+                    playheadMs = playheadMs,
+                    isLoading = isLoadingWaveform,
+                    loadProgress = loadProgress,
+                    loadError = loadError,
+                    onRetryLoad = { loadAttempt += 1 },
+                    onSeekPlayhead = { target ->
+                        seekPlayerToTimelineMs(target)
+                    },
+                    onSelectionDragStart = {
+                        pendingDragSnapshot = snapshot()
+                    },
+                    onSelectionChange = { newStart, newEnd ->
+                        selStartMs = newStart
+                        selEndMs = newEnd
+                    },
+                    onSelectionDragEnd = {
+                        pendingDragSnapshot?.let { prev ->
+                            if (prev.selStartMs != selStartMs || prev.selEndMs != selEndMs) {
+                                pushUndo(prev)
+                            }
+                        }
+                        pendingDragSnapshot = null
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            // 3. TIME ROW: Start, End, Duration always visible
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "${formatDuration(selStartMs)} سے ${formatDuration(selEndMs)}، دورانیہ ${formatDuration(selDurationMs)}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (timeline.hasEdits) {
+                        Text(
+                            text = "کل ${formatDuration(timeline.effectiveDurationMs)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
-                loadError != null -> {
-                    Column(
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            // 4. PLAY BAR: Play/Pause + live playhead readout + Reset when edited
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FilledIconButton(
+                    onClick = {
+                        if (isPlaying) {
+                            stopPlayback()
+                        } else {
+                            ensurePlayerPreparedAndPlay()
+                        }
+                    },
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = colorScheme.primary,
+                        contentColor = colorScheme.onPrimary,
+                    ),
+                    modifier = Modifier
+                        .size(52.dp)
+                        .testTag("audio_editor_play_pause_button"),
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "روکیں" else "چلائیں",
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    val safeSpeed = if (timeline.speed.isFinite()) timeline.speed.coerceIn(0.5f, 2.0f) else 1f
+                    val shownPlayhead = (playheadMs / safeSpeed).toLong()
+                    Text(
+                        text = "${formatDuration(shownPlayhead)} / ${formatDuration(timeline.effectiveDurationMs)}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onBackground,
+                    )
+                    Text(
+                        text = "ویو فارم پر کہیں بھی ٹیپ کر کے پلے ہیڈ لے جائیں",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                if (timeline.hasEdits) {
+                    TextButton(
+                        onClick = {
+                            pushUndo()
+                            stopPlayback()
+                            val reset = AudioTimelineState.initial(timeline.sourceDurationMs)
+                            timeline = reset
+                            selStartMs = 0L
+                            selEndMs = reset.rawDurationMs
+                            playheadMs = 0L
+                            fadeInMs = 0L
+                            fadeOutMs = 0L
+                            activeToolPanel = null
+                            resultMessage = "سب تبدیلیاں ہٹا کر پہلی حالت میں لایا گیا (Reset)"
+                            resultIsError = false
+                        },
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
+                            .heightIn(min = 48.dp)
+                            .testTag("audio_editor_reset_button"),
                     ) {
                         Icon(
-                            Icons.Rounded.ErrorOutline,
+                            imageVector = Icons.Rounded.RestartAlt,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(18.dp),
                         )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Reset", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            // 5. RESULT BAR (نتیجہ کی پٹی) + Tool description line
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .testTag("audio_editor_result_bar"),
+                shape = RoundedCornerShape(14.dp),
+                color = if (resultIsError) {
+                    colorScheme.errorContainer.copy(alpha = 0.78f)
+                } else {
+                    colorScheme.surfaceContainerHigh
+                },
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = if (resultIsError) colorScheme.onErrorContainer else colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
                         Text(
-                            text = loadError ?: "Unable to open audio",
-                            color = MaterialTheme.colorScheme.error,
+                            text = resultMessage,
+                            style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
+                            color = if (resultIsError) colorScheme.onErrorContainer else colorScheme.onSurface,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { retryTick++ },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Icon(Icons.Rounded.Refresh, null, Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Retry", fontWeight = FontWeight.Bold)
-                            }
-                            TextButton(
-                                onClick = { cancelDecodeAndExit() },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text("Back to List", fontWeight = FontWeight.Bold)
-                            }
-                        }
                     }
-                }
-                peaks.isEmpty() || safeDurMs <= 0L -> {
-                    Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                    selectedToolInfo?.takeIf { it != resultMessage }?.let { info ->
                         Text(
-                            text = "No audio waveform data available for this file.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
+                            text = info,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (resultIsError) colorScheme.onErrorContainer.copy(alpha = 0.9f) else colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                    }
-                }
-                else -> {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        WaveformCanvasTimeline(
-                            peaks = peaks,
-                            durationMs = safeDurMs,
-                            selStartMs = selStartMs.coerceIn(0L, safeDurMs),
-                            selEndMs = selEndMs.coerceIn(selStartMs.coerceIn(0L, safeDurMs), safeDurMs),
-                            deletedRanges = editList.deletedRanges,
-                            silencedRanges = editList.silencedRanges,
-                            playheadMs = playheadMs.coerceIn(0L, safeDurMs),
-                            zoomFactor = zoomFactor,
-                            onSelStartChange = {
-                                val maxStart = (selEndMs - 100L).coerceAtLeast(0L)
-                                selStartMs = it.coerceIn(0L, maxStart)
-                            },
-                            onSelEndChange = {
-                                val minEnd = (selStartMs + 100L).coerceAtMost(safeDurMs)
-                                selEndMs = it.coerceIn(minEnd, safeDurMs)
-                            },
-                            onTapPosition = { playheadMs = it.coerceIn(0L, safeDurMs) },
-                            modifier = Modifier.weight(1f),
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${formatDuration(selStartMs)} – ${formatDuration(selEndMs)}  (${formatDuration((selEndMs - selStartMs).coerceAtLeast(0L))})",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(
-                                onClick = { zoomFactor = (zoomFactor - 1f).coerceAtLeast(1f) },
-                                enabled = zoomFactor > 1f,
-                            ) {
-                                Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out")
-                            }
-                            Text(
-                                text = "${zoomFactor.safeRoundToInt(1)}×",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            IconButton(
-                                onClick = { zoomFactor = (zoomFactor + 1f).coerceAtMost(12f) },
-                                enabled = zoomFactor < 12f,
-                            ) {
-                                Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in")
-                            }
-                        }
                     }
                 }
             }
-        }
 
-        // Transport bar (Play Selection + non-destructive edit summary)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Button(
-                onClick = { togglePlaySelection() },
-                enabled = editingEnabled,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("audio_editor_preview_btn"),
-            ) {
-                Icon(
-                    imageVector = if (isPreviewPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(if (isPreviewPlaying) "Stop" else "Play Selection", fontWeight = FontWeight.Bold)
-            }
-            Text(
-                text = when {
-                    isDecoding -> "Analyzing audio ($displayDecodePct%)"
-                    statusMessage != null -> statusMessage!!
-                    editList.hasEdits -> "Edited: ${formatDuration(editList.effectiveDurationMs)}"
-                    else -> "Total: ${formatDuration(safeDurMs)}"
+            // Export status bar (Running / Success / Error / Cancelled)
+            AudioExportStatusBar(
+                exportState = exportState,
+                onCancel = onCancelExport,
+                onPlayOutput = { out ->
+                    releasePlayer()
+                    onPlayOutput(out)
                 },
-                style = MaterialTheme.typography.bodySmall,
-                color = if (editList.hasEdits && !isDecoding) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                onDismiss = onResetExportState,
             )
-        }
 
-        // Category tabs
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            AudioEditorTab.entries.forEach { tab ->
-                FilterChip(
-                    selected = activeTab == tab,
-                    onClick = { activeTab = tab },
-                    enabled = editingEnabled,
-                    label = { Text(tab.label, fontWeight = FontWeight.Bold) },
+            // Compact inline controls ONLY for Fade, Volume, Speed
+            AnimatedVisibility(visible = activeToolPanel != null) {
+                Surface(
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("audio_editor_tab_${tab.name.lowercase()}"),
-                )
-            }
-        }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-        // Tab content (all actions operate on lightweight non-destructive AudioEditList)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            when (activeTab) {
-                AudioEditorTab.EDIT -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        ToolActionButton(Icons.Rounded.Crop, "Trim", Modifier.weight(1f), enabled = editingEnabled) {
-                            pushEdit(
-                                editList.copy(
-                                    trimStartMs = selStartMs.coerceIn(0L, safeDurMs),
-                                    trimEndMs = selEndMs.coerceIn((selStartMs + 100L).coerceAtMost(safeDurMs), safeDurMs),
-                                ),
-                                "Trim range updated",
-                            )
-                        }
-                        ToolActionButton(Icons.Rounded.Delete, "Cut Range", Modifier.weight(1f), enabled = editingEnabled && selEndMs > selStartMs + 100L) {
-                            pushEdit(
-                                editList.copy(
-                                    deletedRanges = editList.deletedRanges + AudioTimeRange(selStartMs, selEndMs),
-                                ),
-                                "Marked range for removal",
-                            )
-                        }
-                        ToolActionButton(Icons.Rounded.VolumeOff, "Silence", Modifier.weight(1f), enabled = editingEnabled && selEndMs > selStartMs + 100L) {
-                            pushEdit(
-                                editList.copy(
-                                    silencedRanges = editList.silencedRanges + AudioTimeRange(selStartMs, selEndMs),
-                                ),
-                                "Marked range as silence",
-                            )
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            val splitAt = selStartMs.coerceIn(300L, (safeDurMs - 300L).coerceAtLeast(300L))
-                            onRunExport("Splitting Audio (Part 1)") { onProgress ->
-                                AudioEditorEngine.trimOrFadeOrGainAudio(
-                                    context = context,
-                                    sourceUri = Uri.parse(primary.uri),
-                                    baseTitle = primary.title,
-                                    suffix = "part1",
-                                    startMs = 0L,
-                                    endMs = splitAt,
-                                    outputFormat = outputFormat,
-                                    onProgress = onProgress,
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.35f)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        when (activeToolPanel) {
+                            AudioEditorTool.FADE -> {
+                                val maxFadeMs = (selDurationMs / 2L).coerceIn(500L, 5000L)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text("Fade In", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    Text("${String.format("%.1f", fadeInMs / 1000f)}s", color = colorScheme.primary, fontWeight = FontWeight.Bold)
+                                }
+                                Slider(
+                                    value = fadeInMs.coerceIn(0L, maxFadeMs).toFloat(),
+                                    onValueChange = { v ->
+                                        if (pendingSliderSnapshot == null) pendingSliderSnapshot = snapshot()
+                                        fadeInMs = v.toLong()
+                                        AudioTimelineOps.applyFadeToSelection(
+                                            timeline,
+                                            selStartMs,
+                                            selEndMs,
+                                            fadeInMs,
+                                            fadeOutMs,
+                                        )?.let { timeline = it }
+                                    },
+                                    onValueChangeFinished = {
+                                        pendingSliderSnapshot?.let { pushUndo(it) }
+                                        pendingSliderSnapshot = null
+                                        resultMessage = "Fade In ${String.format("%.1f", fadeInMs / 1000f)}s اور Fade Out ${String.format("%.1f", fadeOutMs / 1000f)}s لاگو ہوا"
+                                        resultIsError = false
+                                    },
+                                    valueRange = 0f..maxFadeMs.toFloat(),
+                                    modifier = Modifier.testTag("slider_fade_in"),
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text("Fade Out", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    Text("${String.format("%.1f", fadeOutMs / 1000f)}s", color = colorScheme.primary, fontWeight = FontWeight.Bold)
+                                }
+                                Slider(
+                                    value = fadeOutMs.coerceIn(0L, maxFadeMs).toFloat(),
+                                    onValueChange = { v ->
+                                        if (pendingSliderSnapshot == null) pendingSliderSnapshot = snapshot()
+                                        fadeOutMs = v.toLong()
+                                        AudioTimelineOps.applyFadeToSelection(
+                                            timeline,
+                                            selStartMs,
+                                            selEndMs,
+                                            fadeInMs,
+                                            fadeOutMs,
+                                        )?.let { timeline = it }
+                                    },
+                                    onValueChangeFinished = {
+                                        pendingSliderSnapshot?.let { pushUndo(it) }
+                                        pendingSliderSnapshot = null
+                                        resultMessage = "Fade In ${String.format("%.1f", fadeInMs / 1000f)}s اور Fade Out ${String.format("%.1f", fadeOutMs / 1000f)}s لاگو ہوا"
+                                        resultIsError = false
+                                    },
+                                    valueRange = 0f..maxFadeMs.toFloat(),
+                                    modifier = Modifier.testTag("slider_fade_out"),
                                 )
                             }
-                        },
-                        enabled = editingEnabled && safeDurMs > 1200L,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Icon(Icons.Rounded.CallSplit, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Split & Save Part 1 at Start Handle", fontWeight = FontWeight.Bold)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(
-                            onClick = {
-                                selStartMs = 0L
-                                selEndMs = safeDurMs
-                            },
-                            enabled = editingEnabled,
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text("Select All", fontWeight = FontWeight.Bold)
-                        }
-                        if (editList.hasEdits) {
-                            TextButton(
-                                onClick = {
-                                    pushEdit(
-                                        AudioEditList(sourceDurationMs = safeDurMs, trimStartMs = 0L, trimEndMs = safeDurMs),
-                                        "Edits cleared",
+                            AudioEditorTool.VOLUME -> {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text("Volume (آواز)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    Text("${timeline.volumePercent}%", color = colorScheme.primary, fontWeight = FontWeight.Bold)
+                                }
+                                Slider(
+                                    value = timeline.volumePercent.toFloat(),
+                                    onValueChange = { v ->
+                                        if (pendingSliderSnapshot == null) pendingSliderSnapshot = snapshot()
+                                        timeline = timeline.copy(volumePercent = v.roundToInt().coerceIn(0, 200))
+                                        mediaPlayer?.let { mp -> applyAudioFxToPlayer(mp, false, 1f) }
+                                    },
+                                    onValueChangeFinished = {
+                                        pendingSliderSnapshot?.let { pushUndo(it) }
+                                        pendingSliderSnapshot = null
+                                        resultMessage = "آواز ${timeline.volumePercent}% پر سیٹ کی گئی"
+                                        resultIsError = false
+                                    },
+                                    valueRange = 0f..200f,
+                                    modifier = Modifier.testTag("slider_volume"),
+                                )
+                                if (timeline.volumePercent > 100 && boostSupported == false) {
+                                    Text(
+                                        text = "اس آلے پر 100% سے اوپر کا لائیو بوسٹ دستیاب نہیں، لیکن Save فائل میں مکمل لاگو ہوگا۔",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colorScheme.error,
                                     )
-                                    selStartMs = 0L
-                                    selEndMs = safeDurMs
-                                },
-                                enabled = editingEnabled,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text("Reset Edits", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                                }
                             }
-                        }
-                    }
-                }
-
-                AudioEditorTab.EFFECTS -> {
-                    EditorSliderRow("Fade In", "${"%.1f".format(fadeInMs / 1000f)}s", fadeInMs.toFloat(), 0f..5000f) {
-                        fadeInMs = it.safeRoundToLong(0L)
-                    }
-                    EditorSliderRow("Fade Out", "${"%.1f".format(fadeOutMs / 1000f)}s", fadeOutMs.toFloat(), 0f..5000f) {
-                        fadeOutMs = it.safeRoundToLong(0L)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            pushEdit(
-                                editList.copy(fadeInMs = fadeInMs, fadeOutMs = fadeOutMs),
-                                "Fade queued (${fadeInMs / 1000f}s / ${fadeOutMs / 1000f}s)",
-                            )
-                        },
-                        enabled = editingEnabled,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Text("Apply Fade In / Out", fontWeight = FontWeight.Bold)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                    EditorSliderRow("Volume / Gain", "${gainPercent.safeRoundToInt(100)}%", gainPercent.finiteOr(100f), 10f..300f) {
-                        gainPercent = it.finiteOr(100f)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = {
-                                pushEdit(
-                                    editList.copy(gainMultiplier = (gainPercent / 100f).coerceIn(0.1f, 3f), normalize = false),
-                                    "Gain set to ${gainPercent.safeRoundToInt(100)}%",
-                                )
-                            },
-                            enabled = editingEnabled,
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        ) {
-                            Text("Apply Gain", fontWeight = FontWeight.Bold)
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                pushEdit(
-                                    editList.copy(normalize = !editList.normalize),
-                                    if (!editList.normalize) "Normalize ON" else "Normalize OFF",
-                                )
-                            },
-                            enabled = editingEnabled,
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        ) {
-                            Text(if (editList.normalize) "Normalize ✓" else "Normalize", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            pushEdit(
-                                editList.copy(reverse = !editList.reverse),
-                                if (!editList.reverse) "Reverse ON" else "Reverse OFF",
-                            )
-                        },
-                        enabled = editingEnabled,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Icon(Icons.Rounded.SwapHoriz, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (editList.reverse) "Reverse Audio ✓" else "Reverse Audio", fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                AudioEditorTab.EQ_TEMPO -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        AudioEqPreset.entries.forEach { preset ->
-                            FilterChip(
-                                selected = abs(eqBassDb - preset.params.bassDb) < 0.2f &&
-                                    abs(eqMidDb - preset.params.midDb) < 0.2f &&
-                                    abs(eqTrebleDb - preset.params.trebleDb) < 0.2f,
-                                onClick = {
-                                    eqBassDb = preset.params.bassDb
-                                    eqMidDb = preset.params.midDb
-                                    eqTrebleDb = preset.params.trebleDb
-                                },
-                                enabled = editingEnabled,
-                                label = { Text(preset.label, fontWeight = FontWeight.Bold) },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            )
-                        }
-                    }
-                    EditorSliderRow("Bass (120 Hz)", "${"%+.1f".format(eqBassDb)} dB", eqBassDb.finiteOr(0f), -12f..12f) {
-                        eqBassDb = it.finiteOr(0f)
-                    }
-                    EditorSliderRow("Mid (1 kHz)", "${"%+.1f".format(eqMidDb)} dB", eqMidDb.finiteOr(0f), -12f..12f) {
-                        eqMidDb = it.finiteOr(0f)
-                    }
-                    EditorSliderRow("Treble (6 kHz)", "${"%+.1f".format(eqTrebleDb)} dB", eqTrebleDb.finiteOr(0f), -12f..12f) {
-                        eqTrebleDb = it.finiteOr(0f)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            val params = AudioEqParams(eqBassDb, eqMidDb, eqTrebleDb)
-                            pushEdit(editList.copy(eqParams = params), "EQ queued for export")
-                        },
-                        enabled = editingEnabled,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Icon(Icons.Rounded.GraphicEq, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Apply Equalizer", fontWeight = FontWeight.Bold)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                    EditorSliderRow("Speed", "${"%.2f".format(speed)}×", speed.finiteOr(1f), 0.5f..2.0f) {
-                        speed = ((it.finiteOr(1f) * 20f).safeRoundToInt(20) / 20f).coerceIn(0.5f, 2.0f)
-                    }
-                    EditorSliderRow("Pitch", "${"%.2f".format(pitch)}×", pitch.finiteOr(1f), 0.5f..2.0f) {
-                        pitch = ((it.finiteOr(1f) * 20f).safeRoundToInt(20) / 20f).coerceIn(0.5f, 2.0f)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            pushEdit(editList.copy(speed = speed, pitch = pitch), "Tempo ${"%.2f".format(speed)}× / Pitch ${"%.2f".format(pitch)}×")
-                        },
-                        enabled = editingEnabled,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Text("Apply Speed & Pitch", fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                AudioEditorTab.EXPORT -> {
-                    OutlinedButton(
-                        onClick = { showMergePicker = true },
-                        enabled = editingEnabled,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Merge With Another Audio File", fontWeight = FontWeight.Bold)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                    Text(
-                        "Output Format",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AudioOutputFormat.entries.forEach { fmt ->
-                            FilterChip(
-                                selected = outputFormat == fmt,
-                                onClick = { outputFormat = fmt },
-                                enabled = editingEnabled,
-                                label = { Text(fmt.label, fontWeight = FontWeight.Bold) },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            )
-                        }
-                    }
-                    Text(
-                        text = "Edits stay non-destructive until export, so long files open fast and use minimal memory.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                    Text(
-                        "Ringtone Maker (Save & Set Default)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        RingtoneExportChip(Icons.Rounded.RingVolume, "Ringtone", Modifier.weight(1f), editingEnabled) {
-                            exportRingtoneSelection(RingtoneTarget.RINGTONE, primary, editList, selStartMs, selEndMs, outputFormat, context, onRunExport, onAssignRingtoneOutput)
-                        }
-                        RingtoneExportChip(Icons.Rounded.NotificationsActive, "Notify", Modifier.weight(1f), editingEnabled) {
-                            exportRingtoneSelection(RingtoneTarget.NOTIFICATION, primary, editList, selStartMs, selEndMs, outputFormat, context, onRunExport, onAssignRingtoneOutput)
-                        }
-                        RingtoneExportChip(Icons.Rounded.Alarm, "Alarm", Modifier.weight(1f), editingEnabled) {
-                            exportRingtoneSelection(RingtoneTarget.ALARM, primary, editList, selStartMs, selEndMs, outputFormat, context, onRunExport, onAssignRingtoneOutput)
-                        }
-                    }
-                }
-            }
-        }
-
-        ExportStatusFooter(
-            exportState = exportState,
-            onCancel = onCancelExport,
-            onPlayOutput = onPlayOutput,
-            onDismiss = onResetExportState,
-        )
-    }
-
-    if (showMergePicker) {
-        val candidates = allLibraryAudio.filter { it.uri != primary.uri }
-        AlertDialog(
-            onDismissRequest = { showMergePicker = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface,
-            title = { Text("Pick Track to Merge", fontWeight = FontWeight.Bold) },
-            text = {
-                if (candidates.isEmpty()) {
-                    Text("No other audio tracks found.")
-                } else {
-                    LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
-                        items(candidates, key = { it.uri }) { candidate ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .clickable {
-                                        showMergePicker = false
-                                        onRunExport("Merging Audio") { onProgress ->
-                                            AudioEditorEngine.mergeAudioTracks(
-                                                context = context,
-                                                uris = listOf(Uri.parse(primary.uri), Uri.parse(candidate.uri)),
-                                                baseTitle = "${primary.title}_merged",
-                                                outputFormat = outputFormat,
-                                                onProgress = onProgress,
-                                            )
-                                        }
-                                    }
-                                    .padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = candidate.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    text = formatDuration(candidate.durationMs),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            AudioEditorTool.SPEED -> {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text("Speed (پِچ محفوظ)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = "${String.format("%.2f", timeline.speed)}× • دورانیہ ${formatDuration(timeline.effectiveDurationMs)}",
+                                        color = colorScheme.primary,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                                Slider(
+                                    value = timeline.speed.coerceIn(0.5f, 2.0f),
+                                    onValueChange = { v ->
+                                        if (pendingSliderSnapshot == null) pendingSliderSnapshot = snapshot()
+                                        val snapped = (v * 20f).roundToInt() / 20f
+                                        timeline = timeline.copy(speed = snapped.coerceIn(0.5f, 2.0f))
+                                        mediaPlayer?.let { mp -> applyAudioFxToPlayer(mp, false, 1f) }
+                                    },
+                                    onValueChangeFinished = {
+                                        pendingSliderSnapshot?.let { pushUndo(it) }
+                                        pendingSliderSnapshot = null
+                                        resultMessage = "رفتار ${String.format("%.2f", timeline.speed)}× (نیا دورانیہ ${formatDuration(timeline.effectiveDurationMs)})"
+                                        resultIsError = false
+                                    },
+                                    valueRange = 0.5f..2.0f,
+                                    modifier = Modifier.testTag("slider_speed"),
                                 )
                             }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                            else -> Unit
                         }
                     }
                 }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showMergePicker = false }) { Text("Close", fontWeight = FontWeight.Bold) }
-            },
-        )
-    }
-}
+            }
 
-private fun exportRingtoneSelection(
-    target: RingtoneTarget,
-    primary: MediaItemData,
-    editList: AudioEditList,
-    selStartMs: Long,
-    selEndMs: Long,
-    outputFormat: AudioOutputFormat,
-    context: android.content.Context,
-    onRunExport: (label: String, block: suspend (onProgress: (Float) -> Unit) -> Result<ExportOutput>) -> Unit,
-    onAssignRingtoneOutput: (ExportOutput, RingtoneTarget) -> Unit,
-) {
-    val trimmed = if (selEndMs > selStartMs + 250L) {
-        editList.copy(trimStartMs = selStartMs, trimEndMs = selEndMs)
-    } else editList
-    onRunExport("Saving ${target.label}") { onProgress ->
-        AudioEditorEngine.exportEditList(
-            context = context,
-            sourceUri = Uri.parse(primary.uri),
-            baseTitle = primary.title,
-            editList = trimmed,
-            format = outputFormat,
-            ringtoneTarget = target,
-            onProgress = onProgress,
-        ).also { res ->
-            res.onSuccess { out -> onAssignRingtoneOutput(out, target) }
-        }
-    }
-}
+            Spacer(Modifier.height(6.dp))
+            HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-@Composable
-private fun WaveformCanvasTimeline(
-    peaks: List<Float>,
-    durationMs: Long,
-    selStartMs: Long,
-    selEndMs: Long,
-    deletedRanges: List<AudioTimeRange>,
-    silencedRanges: List<AudioTimeRange>,
-    playheadMs: Long,
-    zoomFactor: Float,
-    onSelStartChange: (Long) -> Unit,
-    onSelEndChange: (Long) -> Unit,
-    onTapPosition: (Long) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (peaks.isEmpty() || durationMs <= 0L) return
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-    val selectionBg = primaryColor.copy(alpha = 0.16f)
-    val deletedBg = MaterialTheme.colorScheme.error.copy(alpha = 0.25f)
-    val silencedBg = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.22f)
-    val onPrimary = MaterialTheme.colorScheme.onPrimary
-
-    val safeDur = durationMs.coerceAtLeast(1L)
-    val startFrac = safeFraction(selStartMs.coerceIn(0L, safeDur), safeDur)
-    val endFrac = safeFraction(selEndMs.coerceIn(0L, safeDur), safeDur).coerceIn(startFrac, 1f)
-    val playFrac = safeFraction(playheadMs.coerceIn(0L, safeDur), safeDur)
-    val safeZoom = zoomFactor.finiteOr(1f).coerceIn(1f, 12f)
-    val density = LocalDensity.current
-    val scrollState = rememberScrollState()
-
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 8.dp)
-            .horizontalScroll(scrollState),
-    ) {
-        val safeMaxWidth = if (maxWidth.value.isFinite() && maxWidth.value > 0f) maxWidth else 320.dp
-        val totalWidthDp = safeMaxWidth * safeZoom
-        val totalPx = with(density) { totalWidthDp.toPx() }.finiteOr(1f).coerceAtLeast(1f)
-        val handleW = 14.dp
-        val handleWPx = with(density) { handleW.toPx() }.finiteOr(14f).coerceAtLeast(1f)
-        val halfHandlePx = handleWPx * 0.5f
-        val maxOffsetPx = (totalPx - handleWPx).coerceAtLeast(0f).safeRoundToInt(0)
-
-        Box(
-            modifier = Modifier
-                .width(totalWidthDp)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-        ) {
-            Canvas(
+            // 6. BOTTOM HORIZONTAL SCROLLABLE TOOL ROW (zero clipped tools)
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(safeDur, totalPx) {
-                        detectTapGestures { offset ->
-                            val frac = safeFraction(offset.x.finiteOr(0f), totalPx)
-                            onTapPosition((frac.toDouble() * safeDur.toDouble()).toLong().coerceIn(0L, safeDur))
-                        }
-                    },
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (peaks.isEmpty() || size.width <= 1f || size.height <= 1f) return@Canvas
-                val w = size.width.finiteOr(1f)
-                val h = size.height.finiteOr(1f)
-
-                // Selection highlight band
-                val selLeft = (startFrac * w).finiteOr(0f).coerceIn(0f, w)
-                val selWidth = ((endFrac - startFrac) * w).finiteOr(2f).coerceAtLeast(2f)
-                drawRect(
-                    color = selectionBg,
-                    topLeft = Offset(selLeft, 0f),
-                    size = Size(selWidth.coerceAtMost(w - selLeft), h),
-                )
-
-                // Marked deleted ranges
-                for (r in deletedRanges) {
-                    val f1 = safeFraction(r.startMs, safeDur)
-                    val f2 = safeFraction(r.endMs, safeDur)
-                    if (f2 > f1) {
-                        drawRect(
-                            color = deletedBg,
-                            topLeft = Offset(f1 * w, 0f),
-                            size = Size(((f2 - f1) * w).coerceAtLeast(2f), h),
-                        )
+                AudioEditorTool.entries.forEach { tool ->
+                    val enabled = toolDisabledReason(tool) == null
+                    val selected = when (tool) {
+                        AudioEditorTool.FADE -> activeToolPanel == AudioEditorTool.FADE
+                        AudioEditorTool.VOLUME -> activeToolPanel == AudioEditorTool.VOLUME || timeline.volumePercent != 100
+                        AudioEditorTool.SPEED -> activeToolPanel == AudioEditorTool.SPEED || abs(timeline.speed - 1f) >= 0.01f
+                        AudioEditorTool.NORMALIZE -> timeline.normalize
+                        AudioEditorTool.SPLIT -> timeline.splitTimelineMs != null
+                        else -> false
                     }
-                }
-                // Marked silenced ranges
-                for (r in silencedRanges) {
-                    val f1 = safeFraction(r.startMs, safeDur)
-                    val f2 = safeFraction(r.endMs, safeDur)
-                    if (f2 > f1) {
-                        drawRect(
-                            color = silencedBg,
-                            topLeft = Offset(f1 * w, 0f),
-                            size = Size(((f2 - f1) * w).coerceAtLeast(2f), h),
-                        )
-                    }
-                }
-
-                val count = peaks.size.coerceAtLeast(1)
-                val slotW = (w / count.toFloat()).finiteOr(2f).coerceAtLeast(0.5f)
-                val barW = (slotW * 0.62f).coerceAtLeast(1.5f)
-                val centerY = h * 0.5f
-                val maxHalfH = (h * 0.44f).coerceAtLeast(1f)
-                for (i in 0 until count) {
-                    val frac = safeFraction(i, count)
-                    val inSelection = frac in startFrac..endFrac
-                    val peak = peaks[i].finiteOr(0.05f).coerceIn(0.05f, 1f)
-                    val halfH = (peak * maxHalfH).coerceAtLeast(1f)
-                    val barX = (i * slotW + (slotW - barW) * 0.5f).finiteOr(0f)
-                    drawRoundRect(
-                        color = if (inSelection) primaryColor else inactiveColor,
-                        topLeft = Offset(barX, (centerY - halfH).coerceAtLeast(0f)),
-                        size = Size(barW, (halfH * 2f).coerceAtMost(h)),
-                        cornerRadius = CornerRadius(barW * 0.5f, barW * 0.5f),
+                    AudioToolChip(
+                        label = tool.label,
+                        icon = tool.icon,
+                        selected = selected,
+                        enabled = enabled,
+                        testTag = tool.testTag,
+                        onClick = { handleToolClick(tool) },
                     )
                 }
-                // Playhead line
-                val playX = (playFrac * w).finiteOr(0f).coerceIn(0f, w)
-                drawLine(
-                    color = Color.White,
-                    start = Offset(playX, 0f),
-                    end = Offset(playX, h),
-                    strokeWidth = 3f,
-                )
-            }
-
-            // Left handle
-            Box(
-                modifier = Modifier
-                    .offset {
-                        val x = ((startFrac * totalPx) - halfHandlePx).safeRoundToInt(0)
-                        IntOffset(x.coerceIn(0, maxOffsetPx), 0)
-                    }
-                    .fillMaxHeight()
-                    .width(handleW)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(primaryColor)
-                    .pointerInput(safeDur, totalPx, selStartMs) {
-                        detectHorizontalDragGestures { change, drag ->
-                            change.consume()
-                            val safeDrag = drag.finiteOr(0f)
-                            val deltaMs = ((safeDrag / totalPx) * safeDur).finiteOr(0f).toLong()
-                            onSelStartChange(selStartMs + deltaMs)
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.width(2.dp).height(24.dp).background(onPrimary, CircleShape))
-            }
-
-            // Right handle
-            Box(
-                modifier = Modifier
-                    .offset {
-                        val x = ((endFrac * totalPx) - halfHandlePx).safeRoundToInt(maxOffsetPx)
-                        IntOffset(x.coerceIn(0, maxOffsetPx), 0)
-                    }
-                    .fillMaxHeight()
-                    .width(handleW)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(primaryColor)
-                    .pointerInput(safeDur, totalPx, selEndMs) {
-                        detectHorizontalDragGestures { change, drag ->
-                            change.consume()
-                            val safeDrag = drag.finiteOr(0f)
-                            val deltaMs = ((safeDrag / totalPx) * safeDur).finiteOr(0f).toLong()
-                            onSelEndChange(selEndMs + deltaMs)
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.width(2.dp).height(24.dp).background(onPrimary, CircleShape))
             }
         }
     }
-}
 
-@Composable
-private fun ToolActionButton(
-    icon: ImageVector,
-    label: String,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.heightIn(min = 52.dp),
-        shape = RoundedCornerShape(12.dp),
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, contentDescription = label, modifier = Modifier.size(18.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+    // Save Dialog (also reused by Extract Clip)
+    if (showSaveDialog) {
+        val exportTimeline = remember(saveDialogExtractOnly, timeline, selStartMs, selEndMs) {
+            if (saveDialogExtractOnly) {
+                AudioTimelineOps.keepSelection(timeline, selStartMs, selEndMs) ?: timeline
+            } else {
+                timeline
+            }
         }
-    }
-}
+        val splitMark = exportTimeline.splitTimelineMs
+        val willSplit = !saveDialogExtractOnly &&
+            splitMark != null &&
+            splitMark in 300L..(exportTimeline.rawDurationMs - 300L)
+        val suggestedName = if (saveDialogExtractOnly) "${baseTitle}_clip" else "${baseTitle}_edited"
 
-@Composable
-private fun RingtoneExportChip(
-    icon: ImageVector,
-    label: String,
-    modifier: Modifier = Modifier,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.heightIn(min = 56.dp),
-        shape = RoundedCornerShape(12.dp),
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, contentDescription = label, modifier = Modifier.size(18.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
-        }
+        AudioSaveDialog(
+            initialFileName = suggestedName,
+            isExtractClip = saveDialogExtractOnly,
+            willSplitTwoFiles = willSplit,
+            exportRawDurationMs = exportTimeline.rawDurationMs,
+            onDismiss = { showSaveDialog = false },
+            onConfirmSave = { chosenName, format ->
+                showSaveDialog = false
+                val label = when {
+                    saveDialogExtractOnly -> "کلپ محفوظ ہو رہا ہے"
+                    willSplit -> "2 فائلیں محفوظ ہو رہی ہیں"
+                    else -> "آڈیو محفوظ ہو رہا ہے"
+                }
+                onRunExport(label) { onProgress ->
+                    AudioEditorEngine.exportTimeline(
+                        context = context,
+                        sourceUri = sourceUri,
+                        timeline = exportTimeline,
+                        customFileName = chosenName,
+                        format = format,
+                        isExtractClip = saveDialogExtractOnly,
+                        onProgress = onProgress,
+                    )
+                }
+            },
+        )
     }
 }

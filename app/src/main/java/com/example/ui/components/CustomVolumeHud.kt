@@ -419,6 +419,7 @@ fun VerticalCentreLevelBar(
     boostThresholdFraction: Float? = null,
     contentDescription: String? = null,
     useThemeEmblem: Boolean = true,
+    slimMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val activeTheme = LocalAppTheme.current
@@ -433,7 +434,7 @@ fun VerticalCentreLevelBar(
     val safeTarget = fraction.finiteOr(0f).coerceIn(0f, 1f)
     val animatedFrac by animateFloatAsState(
         targetValue = safeTarget,
-        animationSpec = tween(durationMillis = 80),
+        animationSpec = tween(durationMillis = if (slimMode) 65 else 80, easing = FastOutSlowInEasing),
         label = "hud_level_fill",
     )
     val thumbDiameterDp by animateDpAsState(
@@ -466,8 +467,8 @@ fun VerticalCentreLevelBar(
     )
 
     Surface(
-        shape = RoundedCornerShape(style.panelCorner),
-        color = style.panelColor,
+        shape = RoundedCornerShape(if (slimMode) 24.dp else style.panelCorner),
+        color = if (slimMode) style.panelColor.copy(alpha = 0.73f) else style.panelColor,
         contentColor = style.textColor,
         shadowElevation = 0.dp,
         border = BorderStroke(width = style.borderWidth, color = style.borderColor),
@@ -582,18 +583,24 @@ fun VerticalCentreLevelBar(
             }
         } else {
             Column(
-                modifier = Modifier
-                    .widthIn(min = 66.dp)
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                modifier = if (slimMode) {
+                    Modifier
+                        .width(48.dp)
+                        .padding(horizontal = 4.dp, vertical = 10.dp)
+                } else {
+                    Modifier
+                        .widthIn(min = 66.dp)
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                },
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(if (slimMode) 6.dp else 8.dp),
             ) {
                 if (useThemeEmblem && style.emblemIcon != null) {
                     Icon(
                         imageVector = style.emblemIcon,
                         contentDescription = null,
                         tint = style.iconTint.copy(alpha = 0.88f),
-                        modifier = Modifier.size(12.dp),
+                        modifier = Modifier.size(if (slimMode) 10.dp else 12.dp),
                     )
                 }
                 Icon(
@@ -601,7 +608,7 @@ fun VerticalCentreLevelBar(
                     contentDescription = contentDescription,
                     tint = style.iconTint,
                     modifier = Modifier
-                        .size(21.dp)
+                        .size(if (slimMode) 18.dp else 21.dp)
                         .graphicsLayer {
                             scaleX = boostPulse
                             scaleY = boostPulse
@@ -610,8 +617,8 @@ fun VerticalCentreLevelBar(
 
                 Box(
                     modifier = Modifier
-                        .width(22.dp)
-                        .height(132.dp)
+                        .width(if (slimMode) 18.dp else 22.dp)
+                        .height(if (slimMode) 124.dp else 132.dp)
                         .drawBehind {
                             val trackW = style.trackThickness.toPx().coerceAtLeast(3f)
                             val usableH = (size.height - thumbDiameterDp.toPx()).coerceAtLeast(1f)
@@ -688,7 +695,9 @@ fun VerticalCentreLevelBar(
 
                 Text(
                     text = percentText,
-                    fontSize = 13.sp,
+                    fontSize = if (slimMode) {
+                        if (percentText.length >= 4) 10.sp else 11.sp
+                    } else 13.sp,
                     fontWeight = FontWeight.Bold,
                     color = style.textColor,
                     maxLines = 1,
@@ -785,6 +794,7 @@ fun CustomVolumeHud(
 fun VerticalBrightnessBar(
     brightness: Float,
     isInteracting: Boolean = true,
+    slimMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val safe = brightness.finiteOr(0.5f).coerceIn(0f, 1f)
@@ -795,7 +805,7 @@ fun VerticalBrightnessBar(
         else -> Icons.Rounded.BrightnessHigh
     }
     val accent = when {
-        safe < 0.22f -> Color(0xFFFFB74D)
+        safe < 0.22f -> com.example.ui.theme.WarmAmber
         else -> MaterialTheme.colorScheme.primary
     }
     VerticalCentreLevelBar(
@@ -805,6 +815,7 @@ fun VerticalBrightnessBar(
         accentColor = accent,
         isBoost = false,
         isInteracting = isInteracting,
+        slimMode = slimMode,
         contentDescription = "Brightness $pct%",
         modifier = modifier,
     )

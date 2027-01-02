@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
+import com.example.data.model.VideoNightModeGesture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -91,6 +92,11 @@ fun PlayerGestureLayer(
     onHoldSpeedHud: (activeSpeed: Float) -> Unit,
     onZoomPanDelta: (zoomRatio: Float, panX: Float, panY: Float) -> Unit = { _, _, _ -> },
     onZoomEnded: () -> Unit = {},
+    nightModeEnabled: Boolean = false,
+    nightModeIntensity: Float = 0.45f,
+    nightModeGesture: VideoNightModeGesture = VideoNightModeGesture.RIGHT_EDGE_SWIPE,
+    onNightModeHud: (enabled: Boolean, intensity: Float) -> Unit = { _, _ -> },
+    onNightModeCommit: (enabled: Boolean, intensity: Float) -> Unit = { _, _ -> },
     onGestureEnded: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -152,6 +158,11 @@ fun PlayerGestureLayer(
     val cbHoldSpeedHud by rememberUpdatedState(onHoldSpeedHud)
     val cbZoomPanDelta by rememberUpdatedState(onZoomPanDelta)
     val cbZoomEnded by rememberUpdatedState(onZoomEnded)
+    val nmEnabled by rememberUpdatedState(nightModeEnabled)
+    val nmIntensity by rememberUpdatedState(nightModeIntensity)
+    val nmGesture by rememberUpdatedState(nightModeGesture)
+    val cbNightModeHud by rememberUpdatedState(onNightModeHud)
+    val cbNightModeCommit by rememberUpdatedState(onNightModeCommit)
     val cbEnded by rememberUpdatedState(onGestureEnded)
 
     val lastActiveHold = remember { booleanArrayOf(false) }
@@ -216,6 +227,8 @@ fun PlayerGestureLayer(
                 var lastBrightness = readCurrentBrightness(activity)
                 var lastCombinedVol = readCurrentCombinedVolume(audioManager, safeMaxVol, currentBoostPct)
                 var lastDetentBucket = (lastCombinedVol / 100f).toInt()
+                var lastNightIntensity = if (nmEnabled) nmIntensity.coerceIn(0f, 1f) else 0f
+                var lastNightEnabled = nmEnabled && lastNightIntensity > 0.01f
                 val startSeekPos = currentPositionProvider()
                 var seekDeltaMs = 0L
                 var seekPreviewMs = startSeekPos
@@ -243,6 +256,8 @@ fun PlayerGestureLayer(
                             val safeW = (widthPx - leftEdge - rightEdge).coerceAtLeast(1f)
                             val relX = ((startX - leftEdge) / safeW).coerceIn(0f, 1f)
                             when {
+                                nmGesture == VideoNightModeGesture.RIGHT_EDGE_SWIPE && relX >= 0.80f -> InternalGestureMode.NIGHT_MODE
+                                nmGesture == VideoNightModeGesture.LEFT_EDGE_SWIPE && relX <= 0.20f -> InternalGestureMode.NIGHT_MODE
                                 relX in 0.42f..0.58f -> {
                                     if (csEnabled || sdMinimizeEnabled) InternalGestureMode.CENTER_SWIPE
                                     else InternalGestureMode.UNDECIDED
@@ -559,6 +574,19 @@ fun PlayerGestureLayer(
                             InternalGestureMode.PAN -> {
                                 cbZoomPanDelta(1f, if (delta.x.isFinite()) delta.x else 0f, if (delta.y.isFinite()) delta.y else 0f)
                             }
+                            InternalGestureMode.NIGHT_MODE -> {
+                                val prevInt = lastNightIntensity
+                                val safeDenom = (heightPx * 0.65f).coerceAtLeast(1f)
+                                val dy = if (delta.y.isFinite()) delta.y else 0f
+                                // Swipe down increases warm night mode intensity; swipe up reduces it
+                                val nmDelta = (dy / safeDenom) * sensitivity
+                                lastNightIntensity = (lastNightIntensity + (if (nmDelta.isFinite()) nmDelta else 0f)).coerceIn(0f, 1f)
+                                lastNightEnabled = lastNightIntensity > 0.01f
+                                if ((lastNightIntensity <= 0.01f && prevInt > 0.01f) || (lastNightIntensity >= 0.99f && prevInt < 0.99f)) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                cbNightModeHud(lastNightEnabled, lastNightIntensity)
+                            }
                             InternalGestureMode.CENTER_SWIPE -> {
                                 lastDy = totalDy
                             }
@@ -569,6 +597,7 @@ fun PlayerGestureLayer(
                     // Commit final values on finger release
                     when (mode) {
                         InternalGestureMode.BRIGHTNESS -> cbBrightnessCommit(lastBrightness)
+                        InternalGestureMode.NIGHT_MODE -> cbNightModeCommit(lastNightEnabled, lastNightIntensity)
                         InternalGestureMode.VOLUME -> {
                             val finalPct = lastCombinedVol.takeIf { it.isFinite() }?.roundToInt()?.coerceIn(0, 300) ?: 100
                             ioScope.launch(Dispatchers.IO) {
@@ -610,6 +639,7 @@ private enum class InternalGestureMode {
     HOLD_SPEED,
     BRIGHTNESS,
     VOLUME,
+    NIGHT_MODE,
     SEEK,
     CENTER_SWIPE,
     PINCH_ZOOM,
